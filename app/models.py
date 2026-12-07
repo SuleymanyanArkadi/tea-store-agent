@@ -8,4 +8,18 @@ and  Mapped[str | None]  for columns that may be empty.
 Docs: https://docs.sqlalchemy.org/en/20/orm/mapped_attributes.html (try yourself first).
 """
 
+from datetime import date, datetime
+
+from sqlalchemy import DateTime, func
+from sqlalchemy.orm import Mapped, mapped_column
+
 from app.db import Base  # noqa: F401
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    status: Mapped[str]
+    carrier: Mapped[str | None] = mapped_column(nullable=True)
+    eta: Mapped[date | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

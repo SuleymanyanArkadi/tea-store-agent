@@ -19,16 +19,10 @@ CREATE TABLE orders (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 -- TODO 2: insert the three orders from lessons/lesson3_agent_loop.py (ORDERS).
-ORDERS = {
-    "T-1001": {"status": "delivered", "delivered_on": "2026-11-28"},
-    "T-1002": {"status": "shipped", "carrier": "DHL", "eta": "2026-12-10"},
-    "T-1003": {"status": "processing"},
-}
-
-INSERT INTO orders (id, status, carrier, eta, created_at) VALUES
-    ('T-1001', 'delivered', NULL, '2026-11-28', now()),
-    ('T-1002', 'shipped', 'DHL', '2026-12-10', now()),
-    ('T-1003', 'processing', NULL, NULL, now());
+INSERT INTO orders (id, status, carrier, eta) VALUES
+    ('T-1001', 'delivered', NULL, '2026-11-28'),
+    ('T-1002', 'shipped', 'DHL', '2026-12-10'),
+    ('T-1003', 'processing', NULL, NULL);
 -- TODO 3: write the query that answers "where is order T-1002?"
 SELECT * FROM orders WHERE id = 'T-1002';
 -- TODO 4: write a query that counts orders per status.
