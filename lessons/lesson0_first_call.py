@@ -7,8 +7,8 @@ Hints are in the comments. Try the docs only after you have tried yourself.
 
 import os
 
-from dotenv import load_dotenv
 from anthropic import Anthropic
+from dotenv import load_dotenv
 
 # TODO 1: import the Anthropic client class from the `anthropic` package.
 
