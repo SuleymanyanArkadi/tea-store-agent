@@ -31,7 +31,21 @@ SYSTEM_PROMPT = (
 # TODO 1: describe the tool for the model: a dict with "name", "description" and
 # "input_schema" (a JSON Schema: an object with one required string property "order_id").
 # The DESCRIPTION is what the model reads to decide when to call it: write it carefully.
-TOOLS: list[dict] = []
+TOOLS: list[dict] = [
+    {
+        "name": "get_order_status",
+        "description": (
+            "Get the status of an order. "
+            "The input is a JSON object with one property: 'order_id' (string). "
+            "Return the order status as a JSON object, or an error if not found."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"order_id": {"type": "string"}},
+            "required": ["order_id"],
+        },
+    }
+]
 
 
 class OrderArgs(BaseModel):
@@ -42,7 +56,7 @@ class OrderArgs(BaseModel):
 
 def get_order_status(order_id: str) -> dict:
     # TODO 2: return the order from ORDERS, or {"error": "order not found"} if it is missing.
-    raise NotImplementedError
+    return ORDERS.get(order_id, {"error": "order not found"})
 
 
 def main() -> None:
@@ -73,6 +87,32 @@ def main() -> None:
         #        {"type": "tool_result", "tool_use_id": block.id, "content": <result as text>}
         #   d) call the model again with the longer history to get the final answer
         # Print the final text. (Lesson 3 turns this into a proper loop.)
+        if response.stop_reason == "tool_use":
+            history.append({"role": "assistant", "content": response.content})
+            tool_use_block = next(
+                block for block in response.content if block.type == "tool_use"
+            )
+            args = OrderArgs.model_validate(tool_use_block.input)
+            result = get_order_status(args.order_id)
+            history.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": tool_use_block.id,
+                            "content": str(result),
+                        }
+                    ],
+                }
+            )
+            response = client.messages.create(
+                model=os.environ["MODEL"],
+                max_tokens=1000,
+                system=SYSTEM_PROMPT,
+                tools=TOOLS,
+                messages=history,
+            )
         print("Assistant:", response.content[0].text)  # works only when NO tool was used!
         history.append({"role": "assistant", "content": response.content[0].text})
 
