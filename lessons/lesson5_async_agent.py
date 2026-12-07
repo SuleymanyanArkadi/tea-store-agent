@@ -45,7 +45,7 @@ async def get_order_status(args: OrderArgs) -> dict:
         order = await get_order(session, args.order_id)
         if not order:
             return {"error": "order not found"}
-        return {"order_id": order.id, "status": order.status, "carrier": order.carrier, "eta": str(order.eta) if order.eta else None}
+        return {"order_id": order.id, "status": order.status, "carrier": order.carrier, "eta": str(order.eta) if order.eta else None, "delivered_on": str(order.delivered_on) if order.delivered_on else None}
 
 
 async def get_delivery_time(args: DeliveryArgs) -> dict:
