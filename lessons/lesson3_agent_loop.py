@@ -55,11 +55,33 @@ def get_delivery_time(args: DeliveryArgs) -> dict:
 
 
 # TODO 1: a registry: tool name -> (args model, function). One place to add new tools later.
-REGISTRY: dict = {}
+REGISTRY: dict = {
+    "get_order_status": (OrderArgs, get_order_status),
+    "get_delivery_time": (DeliveryArgs, get_delivery_time),
+}
 
 # TODO 2: the tools list for the model. Write the two descriptions so the model knows WHEN
 # to use each. (Tip: you can build the schema from the model: OrderArgs.model_json_schema())
-TOOLS: list[dict] = []
+TOOLS: list[dict] = [
+    {
+        "name": "get_order_status",
+        "description": (
+            "Get the status of an order. "
+            "The input is a JSON object with one property: 'order_id' (string). "
+            "Return the order status as a JSON object, or an error if not found."
+        ),
+        "input_schema": OrderArgs.model_json_schema(),
+    },
+    {
+        "name": "get_delivery_time",
+        "description": (
+            "Get the estimated delivery time to a country. "
+            "The input is a JSON object with one property: 'country' (string). "
+            "Return the estimated delivery time in business days, or an error if we do not deliver there."
+        ),
+        "input_schema": DeliveryArgs.model_json_schema(),
+    }
+]
 
 
 def run_tool(name: str, raw_input: dict) -> tuple[str, bool]:
@@ -69,7 +91,18 @@ def run_tool(name: str, raw_input: dict) -> tuple[str, bool]:
     that explains the problem; otherwise run the function and return json.dumps(result).
     Never let an exception escape: the model can read an error and fix itself.
     """
-    raise NotImplementedError
+    if name not in REGISTRY:
+        return f"Error: unknown tool '{name}'", True
+    args_model, func = REGISTRY[name]
+    try:
+        args = args_model.model_validate(raw_input)
+    except ValidationError as e:
+        return f"Error: invalid arguments for tool '{name}': {e}", True
+    try:
+        result = func(args)
+        return json.dumps(result), False
+    except Exception as e:
+        return f"Error: tool '{name}' raised an exception: {e}", True
 
 
 def answer(client: Anthropic, history: list[dict]) -> str:
@@ -88,7 +121,20 @@ def answer(client: Anthropic, history: list[dict]) -> str:
         # Otherwise: for EVERY block of type "tool_use" run_tool(...) and collect
         # {"type": "tool_result", "tool_use_id": ..., "content": ..., "is_error": ...}.
         # Add ALL results in ONE user message, then loop again.
-        raise NotImplementedError
+        if response.stop_reason != "tool_use":
+            return "\n".join(block.text for block in response.content if block.type == "text")
+        else:
+            tool_results = []
+            for block in response.content:
+                if block.type == "tool_use":
+                    result_text, is_error = run_tool(block.name, block.input)
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": result_text,
+                        "is_error": is_error
+                    })
+            history.append({"role": "user", "content": tool_results})
 
     return "Sorry, I could not finish this request. A human will follow up."  # fuse blew
 
