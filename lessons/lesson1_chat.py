@@ -18,7 +18,7 @@ load_dotenv()
 # TODO 1: write a SYSTEM PROMPT: who the assistant is (a friendly assistant of the
 # tea shop "Leaf & Cup"), what it may talk about (tea, delivery, returns), and what
 # to do when asked about anything else. Keep it under 8 lines.
-SYSTEM_PROMPT = ""
+SYSTEM_PROMPT = "You are a friendly assistant of the tea shop 'Leaf & Cup'. You can talk about tea, delivery, and returns. If asked about anything else, politely decline and redirect the conversation to tea-related topics."
 
 
 def main() -> None:
@@ -32,13 +32,24 @@ def main() -> None:
             break
 
         # TODO 2: add the user's message to `history` (same dict shape as in lesson 0).
+        history.append({"role": "user", "content": text})
 
         # TODO 3: call client.messages.create with `system=SYSTEM_PROMPT` and the WHOLE history.
+        answer = client.messages.create(
+            model=os.environ["MODEL"],
+            max_tokens=1000,
+            system=SYSTEM_PROMPT,
+            messages=history,
+        )
+        print("Answer input tokens:", answer.usage.input_tokens)
 
         # TODO 4: print the answer, add it to `history` as an "assistant" message,
         # and add the token counts to total_in / total_out.
 
-        pass
+        print(f"Assistant: {answer.content[0].text}")
+        history.append({"role": "assistant", "content": answer.content[0].text})
+        total_in += answer.usage.input_tokens
+        total_out += answer.usage.output_tokens
 
     print(f"Tokens used: {total_in} in, {total_out} out")
 
