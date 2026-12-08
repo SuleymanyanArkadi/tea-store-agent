@@ -5,10 +5,11 @@ import json
 import logging
 
 from anthropic import AsyncAnthropic
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app.config import settings
 from app.db import SessionLocal
+from app.knowledge import search
 from app.orders import get_order
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,13 @@ DELIVERY_DAYS = {"armenia": "5-8", "germany": "3-5", "usa": "7-12"}
 
 SYSTEM_PROMPT = (
     "You are a friendly assistant of the tea shop 'Leaf & Cup'. "
-    "Use the tools for facts about orders and delivery; never guess."
+    "Use the tools for facts about orders and delivery; never guess. "
+    "For questions about shop policies (delivery, returns, payment, brewing, storage), "
+    "call search_knowledge and answer only from the fragments it returns. "
+    "Some fragments may be irrelevant: use only those that answer the question. "
+    "End such answers with the source, for example: (source: returns.md). "
+    "If the fragments do not answer the question, say that you do not have this "
+    "information. Never guess policies, prices or delivery times."
 )
 
 
@@ -29,6 +36,10 @@ class OrderArgs(BaseModel):
 
 class DeliveryArgs(BaseModel):
     country: str
+
+
+class KnowledgeSearchArgs(BaseModel):
+    query: str = Field(min_length=1)
 
 
 async def get_order_status(args: OrderArgs) -> dict:
@@ -50,9 +61,16 @@ async def get_delivery_time(args: DeliveryArgs) -> dict:
     return {"business_days": days} if days else {"error": "we do not deliver there"}
 
 
+async def search_knowledge(args: KnowledgeSearchArgs) -> list[dict]:
+    async with SessionLocal() as session:
+        chunks = await search(session, args.query)
+        return chunks if chunks else [{"error": "no relevant knowledge found"}]
+
+
 REGISTRY: dict = {
     "get_order_status": (OrderArgs, get_order_status),
     "get_delivery_time": (DeliveryArgs, get_delivery_time),
+    "search_knowledge": (KnowledgeSearchArgs, search_knowledge),
 }
 
 TOOLS: list[dict] = [
@@ -73,6 +91,15 @@ TOOLS: list[dict] = [
             "Return the estimated delivery time in business days, or an error if we do not deliver there."
         ),
         "input_schema": DeliveryArgs.model_json_schema(),
+    },
+    {
+        "name": "search_knowledge",
+        "description": (
+            "Search the shop's knowledge base. Use it for any question about delivery, "
+            "returns, refunds, payment, brewing, storage or caffeine. Returns up to 4 "
+            "text fragments, each with its source file. Do not use it for order status."
+        ),
+        "input_schema": KnowledgeSearchArgs.model_json_schema(),
     },
 ]
 

@@ -18,9 +18,10 @@ TODO 3  async def ingest(session, folder: Path) -> int
 Then step 2 (full-text search) comes with the next message.
 """
 
+import re
 from pathlib import Path
 
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 
 from app.models import KnowledgeChunk
 
@@ -62,3 +63,23 @@ async def ingest(session, folder: Path) -> int:
             count += 1
     await session.commit()
     return count
+
+
+async def search(session, query: str, limit: int = 4) -> list[dict]:
+    """Search for chunks matching the query. Return a list of dicts with source, title, text."""
+
+    words = re.findall(r"\w+", query.lower())
+    if not words:
+        return []
+
+    tsquery = func.to_tsquery("english", " | ".join(words))
+
+    stmt = (
+        select(KnowledgeChunk)
+        .where(KnowledgeChunk.search.op("@@")(tsquery))
+        .order_by(func.ts_rank(KnowledgeChunk.search, tsquery).desc())
+        .limit(limit)
+    )
+    result = await session.execute(stmt)
+
+    return [{"source": c.source, "title": c.title, "text": c.text} for c in result.scalars()]
