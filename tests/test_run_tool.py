@@ -3,6 +3,7 @@
 run_tool returns (text, is_error). Fill in the bodies; each test is 2-4 lines.
 Tip: import it with  from lessons.lesson3_agent_loop import run_tool
 """
+
 import json
 
 from lessons.lesson3_agent_loop import run_tool

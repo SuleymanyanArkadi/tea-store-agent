@@ -88,16 +88,6 @@ def test_tool_that_raises_is_reported_as_error_not_crash(monkeypatch):
     assert "database is down" in text
 
 
-def test_delivery_time_known_and_unknown_country():
-    text, is_error = asyncio.run(run_tool("get_delivery_time", {"country": "Germany"}))
-    assert not is_error
-    assert json.loads(text) == {"business_days": "3-5"}
-
-    text, is_error = asyncio.run(run_tool("get_delivery_time", {"country": "Japan"}))
-    assert not is_error  # "we do not deliver there" is an answer, not a failure
-    assert "error" in json.loads(text)
-
-
 def test_every_tool_definition_has_a_registered_function():
     # If you add a tool to TOOLS but forget REGISTRY (or the other way round), this fails.
     assert {tool["name"] for tool in TOOLS} == set(agent.REGISTRY)

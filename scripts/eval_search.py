@@ -87,4 +87,5 @@ async def main() -> None:
     print(f"{'ALL':<10} {n:>2}  {total['hit1']:>5}  {total['hit4']:>5}  {total['rr'] / n:.2f}")
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

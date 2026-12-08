@@ -16,11 +16,9 @@ logger = logging.getLogger(__name__)
 
 MAX_STEPS = 6  # a safety fuse: an agent must never loop forever (and spend your money)
 
-DELIVERY_DAYS = {"armenia": "5-8", "germany": "3-5", "usa": "7-12"}
-
 SYSTEM_PROMPT = (
     "You are a friendly assistant of the tea shop 'Leaf & Cup'. "
-    "Use the tools for facts about orders and delivery; never guess. "
+    "Use the tools for facts about orders and for shop rules; never guess. "
     "For questions about shop policies (delivery, returns, payment, brewing, storage), "
     "call search_knowledge and answer only from the fragments it returns. "
     "Some fragments may be irrelevant: use only those that answer the question. "
@@ -32,10 +30,6 @@ SYSTEM_PROMPT = (
 
 class OrderArgs(BaseModel):
     order_id: str
-
-
-class DeliveryArgs(BaseModel):
-    country: str
 
 
 class KnowledgeSearchArgs(BaseModel):
@@ -56,11 +50,6 @@ async def get_order_status(args: OrderArgs) -> dict:
         }
 
 
-async def get_delivery_time(args: DeliveryArgs) -> dict:
-    days = DELIVERY_DAYS.get(args.country.strip().lower())
-    return {"business_days": days} if days else {"error": "we do not deliver there"}
-
-
 async def search_knowledge(args: KnowledgeSearchArgs) -> list[dict]:
     async with SessionLocal() as session:
         chunks = await search(session, args.query)
@@ -69,7 +58,6 @@ async def search_knowledge(args: KnowledgeSearchArgs) -> list[dict]:
 
 REGISTRY: dict = {
     "get_order_status": (OrderArgs, get_order_status),
-    "get_delivery_time": (DeliveryArgs, get_delivery_time),
     "search_knowledge": (KnowledgeSearchArgs, search_knowledge),
 }
 
@@ -82,15 +70,6 @@ TOOLS: list[dict] = [
             "Return the order status as a JSON object, or an error if not found."
         ),
         "input_schema": OrderArgs.model_json_schema(),
-    },
-    {
-        "name": "get_delivery_time",
-        "description": (
-            "Get the estimated delivery time to a country. "
-            "The input is a JSON object with one property: 'country' (string). "
-            "Return the estimated delivery time in business days, or an error if we do not deliver there."
-        ),
-        "input_schema": DeliveryArgs.model_json_schema(),
     },
     {
         "name": "search_knowledge",
