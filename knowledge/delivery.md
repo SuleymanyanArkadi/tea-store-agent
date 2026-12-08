@@ -1,7 +1,7 @@
 # Delivery
 
 ## Where we deliver
-We deliver to Armenia, Germany and the USA. We do not deliver anywhere else yet.
+We deliver to Armenia, Germany and the USA only. We do not ship to any other country or region, and we offer no international shipping beyond these three countries yet.
 
 ## Delivery times
 Delivery times are counted in business days after the order is shipped:
