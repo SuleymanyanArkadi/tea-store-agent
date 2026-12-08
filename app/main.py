@@ -9,8 +9,13 @@ from anthropic import AsyncAnthropic
 from fastapi import Depends, FastAPI, Header, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent import answer
+from app.config import settings
 from app.db import SessionLocal
+from app.orders import get_order
+from app.schemas import ChatIn, ChatOut, OrderOut
 
+client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 app = FastAPI(title="Tea store agent")
 
 # Conversations live in memory for now (lost on restart). A later lesson moves them to the DB.
@@ -32,17 +37,29 @@ async def health() -> dict:
 #   async def require_api_key(x_api_key: str = Header(default="")) -> None:
 #   If settings.api_key is empty or the key does not match -> raise HTTPException(401).
 #   Compare with secrets.compare_digest(a, b), not ==  (find out why in the lesson questions).
-
+async def require_api_key(x_api_key: str = Header(default="")) -> None:
+    if not settings.api_key or not secrets.compare_digest(x_api_key, settings.api_key):
+        raise HTTPException(401, "Invalid API key")
 
 # TODO 3: GET /orders/{order_id} -> OrderOut.
 #   Use get_order(session, order_id) with session = Depends(get_session).
 #   Unknown order -> HTTPException(404). Protect it with Depends(require_api_key).
-
+@app.get("/orders/{order_id}", dependencies=[Depends(require_api_key)])
+async def get_order_endpoint(order_id: str, session: AsyncSession = Depends(get_session)) -> OrderOut:
+    order = await get_order(session, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return OrderOut.model_validate(order)
 
 # TODO 4: POST /chat (body ChatIn) -> ChatOut.
 #   Take the history for conversation_id from HISTORIES (create an empty list if new),
 #   append the user message, call answer(client, history) from app.agent, return the text.
 #   Create ONE AsyncAnthropic(api_key=settings.anthropic_api_key) for the whole app, not per request.
 #   Protect it with the API key as well.
-
-_ = (secrets, Depends, Header, HTTPException, AsyncAnthropic)  # remove when you use them
+@app.post("/chat", dependencies=[Depends(require_api_key)])
+async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
+    history = HISTORIES.setdefault(chat_in.conversation_id, [])
+    history.append({"role": "user", "content": chat_in.message})
+    response = await answer(client, history)
+    print(f"Assistant response: {response}")  # Debugging statement
+    return ChatOut(answer=response)
