@@ -1,0 +1,29 @@
+[
+  {"kind": "direct", "q": "How much does shipping to Germany cost?", "expect": ["delivery.md|Shipping cost"]},
+  {"kind": "direct", "q": "How long does delivery to the USA take?", "expect": ["delivery.md|Delivery times"]},
+  {"kind": "direct", "q": "Which payment methods do you accept?", "expect": ["orders-and-payment.md|Payment methods"]},
+  {"kind": "direct", "q": "Can I return opened tea?", "expect": ["returns.md|Opened tea"]},
+  {"kind": "direct", "q": "How do I brew green tea?", "expect": ["brewing.md|Green tea"]},
+  {"kind": "direct", "q": "Do you sell gift cards?", "expect": ["faq.md|Can I buy a gift card?"]},
+  {"kind": "direct", "q": "Does your tea contain nuts?", "expect": ["storage-and-caffeine.md|Allergens"]},
+
+  {"kind": "natural", "q": "My parcel still has not arrived, what should I do?", "expect": ["delivery.md|Lost parcels"]},
+  {"kind": "natural", "q": "I want to cancel my order, is that possible?", "expect": ["orders-and-payment.md|Changing or cancelling an order"]},
+  {"kind": "natural", "q": "Is it safe to drink tea after the best-before date?", "expect": ["storage-and-caffeine.md|Shelf life"]},
+  {"kind": "natural", "q": "I am pregnant, can I drink black tea?", "expect": ["storage-and-caffeine.md|Caffeine"]},
+  {"kind": "natural", "q": "Can I use two discount codes on one order?", "expect": ["orders-and-payment.md|Discount codes"]},
+  {"kind": "natural", "q": "Can I return a matcha tin after I opened it?", "expect": ["returns.md|Matcha and loose-leaf samples", "returns.md|Opened tea"]},
+
+  {"kind": "paraphrase", "q": "Can I get my money back?", "expect": ["returns.md|Refund timing", "returns.md|Return window"]},
+  {"kind": "paraphrase", "q": "When will the money come back to my card after I send the package back?", "expect": ["returns.md|Refund timing"]},
+  {"kind": "paraphrase", "q": "Is there a store I can visit?", "expect": ["faq.md|Do you have a physical shop?"]},
+  {"kind": "paraphrase", "q": "Can I pay with crypto?", "expect": ["orders-and-payment.md|Payment methods"]},
+  {"kind": "paraphrase", "q": "Will this tea keep me awake at night?", "expect": ["storage-and-caffeine.md|Caffeine"]},
+  {"kind": "paraphrase", "q": "How can I follow my shipment?", "expect": ["delivery.md|Tracking"]},
+  {"kind": "paraphrase", "q": "Do you deliver to Canada?", "expect": ["delivery.md|Where we deliver"]},
+  {"kind": "paraphrase", "q": "How long can I keep tea before it goes stale?", "expect": ["storage-and-caffeine.md|Storing tea", "storage-and-caffeine.md|Shelf life"]},
+
+  {"kind": "none", "q": "What is the best tea for a hangover?", "expect": []},
+  {"kind": "none", "q": "Do you sell coffee machines?", "expect": []},
+  {"kind": "none", "q": "Who is the owner of the shop?", "expect": []}
+]
