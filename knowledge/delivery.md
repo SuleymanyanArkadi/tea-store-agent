@@ -1,0 +1,19 @@
+# Delivery
+
+## Where we deliver
+We deliver to Armenia, Germany and the USA. We do not deliver anywhere else yet.
+
+## Delivery times
+Delivery times are counted in business days after the order is shipped:
+- Armenia: 5 to 8 business days
+- Germany: 3 to 5 business days
+- USA: 7 to 12 business days
+
+## Shipping cost
+Shipping is free for orders of 40 USD or more. Below that, shipping costs 6 USD for Armenia, 8 USD for Germany and 12 USD for the USA.
+
+## Tracking
+When your order ships, we send the carrier name and an estimated arrival date. Orders in the "processing" status have not shipped yet and have no tracking information. Packing usually takes 1 to 2 business days.
+
+## Lost parcels
+If a parcel has not arrived 5 business days after the estimated date, contact support with your order number. We will either resend the order or refund it.
