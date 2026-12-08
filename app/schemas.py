@@ -8,22 +8,25 @@ TODO 1: write three Pydantic models.
             use Field(min_length=1, max_length=2000))
   ChatOut:  answer (str)
 """
+
 from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class OrderOut(BaseModel):
-	id: str
-	status: str
-	carrier: str | None
-	eta: date | None
-	delivered_on: date | None
-	model_config = ConfigDict(from_attributes=True)
- 
+    id: str
+    status: str
+    carrier: str | None
+    eta: date | None
+    delivered_on: date | None
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ChatIn(BaseModel):
-	conversation_id: str
-	message: str = Field(min_length=1, max_length=2000)
+    conversation_id: str
+    message: str = Field(min_length=1, max_length=2000)
+
 
 class ChatOut(BaseModel):
-	answer: str
+    answer: str

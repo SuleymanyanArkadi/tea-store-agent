@@ -41,15 +41,19 @@ async def require_api_key(x_api_key: str = Header(default="")) -> None:
     if not settings.api_key or not secrets.compare_digest(x_api_key, settings.api_key):
         raise HTTPException(401, "Invalid API key")
 
+
 # TODO 3: GET /orders/{order_id} -> OrderOut.
 #   Use get_order(session, order_id) with session = Depends(get_session).
 #   Unknown order -> HTTPException(404). Protect it with Depends(require_api_key).
 @app.get("/orders/{order_id}", dependencies=[Depends(require_api_key)])
-async def get_order_endpoint(order_id: str, session: AsyncSession = Depends(get_session)) -> OrderOut:
+async def get_order_endpoint(
+    order_id: str, session: AsyncSession = Depends(get_session)
+) -> OrderOut:
     order = await get_order(session, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     return OrderOut.model_validate(order)
+
 
 # TODO 4: POST /chat (body ChatIn) -> ChatOut.
 #   Take the history for conversation_id from HISTORIES (create an empty list if new),

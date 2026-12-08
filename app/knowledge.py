@@ -33,7 +33,9 @@ def split_markdown(text: str, source: str) -> list[dict]:
     for line in text.splitlines():
         if line.startswith("## "):
             if current_text:
-                chunks.append({"source": source, "title": title, "text": "\n".join(current_text).strip()})
+                chunks.append(
+                    {"source": source, "title": title, "text": "\n".join(current_text).strip()}
+                )
             title = line[3:].strip()
             current_text = []
         else:
@@ -42,6 +44,7 @@ def split_markdown(text: str, source: str) -> list[dict]:
     if current_text:
         chunks.append({"source": source, "title": title, "text": "\n".join(current_text).strip()})
     return [chunk for chunk in chunks if chunk["text"]]
+
 
 async def ingest(session, folder: Path) -> int:
     """Delete all old chunks, read every *.md in `folder`, insert the chunks, return how many."""
