@@ -36,9 +36,9 @@ class KnowledgeSearchArgs(BaseModel):
     query: str = Field(min_length=1)
 
 
-async def get_order_status(args: OrderArgs) -> dict:
+async def get_order_status(args: OrderArgs, customer_id: str) -> dict:
     async with SessionLocal() as session:
-        order = await get_order(session, args.order_id)
+        order = await get_order(session, args.order_id, customer_id)
         if not order:
             return {"error": "order not found"}
         return {
@@ -50,7 +50,7 @@ async def get_order_status(args: OrderArgs) -> dict:
         }
 
 
-async def search_knowledge(args: KnowledgeSearchArgs) -> list[dict]:
+async def search_knowledge(args: KnowledgeSearchArgs, customer_id: str) -> list[dict]:
     async with SessionLocal() as session:
         chunks = await search(session, args.query)
         return chunks if chunks else [{"error": "no relevant knowledge found"}]
@@ -83,7 +83,7 @@ TOOLS: list[dict] = [
 ]
 
 
-async def run_tool(name: str, raw_input: dict) -> tuple[str, bool]:
+async def run_tool(name: str, raw_input: dict, customer_id: str) -> tuple[str, bool]:
     """Run one tool. Return (text for the model, is_error)."""
 
     if name not in REGISTRY:
@@ -94,14 +94,14 @@ async def run_tool(name: str, raw_input: dict) -> tuple[str, bool]:
     except ValidationError as e:
         return f"Error: invalid arguments for tool '{name}': {e}", True
     try:
-        result = await func(args)
+        result = await func(args, customer_id)
         return json.dumps(result), False
     except Exception as e:
         logger.exception("tool %s failed", name)  # we see the real error and traceback
         return f"Error: tool '{name}' raised an exception: {e}", True
 
 
-async def answer(client: AsyncAnthropic, history: list[dict]) -> str:
+async def answer(client: AsyncAnthropic, customer_id: str, history: list[dict]) -> str:
     """Run the loop until the model gives a final text answer."""
     for _ in range(MAX_STEPS):
         response = await client.messages.create(
@@ -120,7 +120,7 @@ async def answer(client: AsyncAnthropic, history: list[dict]) -> str:
             tool_calls = [block for block in response.content if block.type == "tool_use"]
             # 2) run them all AT THE SAME TIME; results come back in the same order
             outcomes = await asyncio.gather(
-                *[run_tool(call.name, call.input) for call in tool_calls]
+                *[run_tool(call.name, call.input, customer_id) for call in tool_calls]
             )
             # 3) pair every request with its result (zip walks both lists together)
             tool_results = [

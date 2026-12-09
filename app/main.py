@@ -19,7 +19,7 @@ client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 app = FastAPI(title="Tea store agent")
 
 # Conversations live in memory for now (lost on restart). A later lesson moves them to the DB.
-HISTORIES: dict[str, list[dict]] = {}
+HISTORIES: dict[tuple[str, str], list[dict]] = {}
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
@@ -47,9 +47,9 @@ async def require_api_key(x_api_key: str = Header(default="")) -> None:
 #   Unknown order -> HTTPException(404). Protect it with Depends(require_api_key).
 @app.get("/orders/{order_id}", dependencies=[Depends(require_api_key)])
 async def get_order_endpoint(
-    order_id: str, session: AsyncSession = Depends(get_session)
+    order_id: str, customer_id: str, session: AsyncSession = Depends(get_session)
 ) -> OrderOut:
-    order = await get_order(session, order_id)
+    order = await get_order(session, order_id, customer_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     return OrderOut.model_validate(order)
@@ -62,8 +62,8 @@ async def get_order_endpoint(
 #   Protect it with the API key as well.
 @app.post("/chat", dependencies=[Depends(require_api_key)])
 async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
-    history = HISTORIES.setdefault(chat_in.conversation_id, [])
+    history = HISTORIES.setdefault((chat_in.conversation_id, chat_in.customer_id), [])
     history.append({"role": "user", "content": chat_in.message})
-    response = await answer(client, history)
+    response = await answer(client, chat_in.customer_id, history)
     print(f"Assistant response: {response}")  # Debugging statement
     return ChatOut(answer=response)

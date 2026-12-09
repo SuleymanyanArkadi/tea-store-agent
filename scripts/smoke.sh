@@ -14,13 +14,14 @@ check() {  # check "<description>" "<expected code>" curl-args...
 }
 
 check "health is open"                    200 "$BASE/health"
-check "order without key is refused"      401 "$BASE/orders/T-1002"
-check "order with a wrong key is refused" 401 -H "X-API-Key: wrong" "$BASE/orders/T-1002"
-check "known order"                       200 -H "X-API-Key: $KEY" "$BASE/orders/T-1002"
-check "unknown order"                     404 -H "X-API-Key: $KEY" "$BASE/orders/T-9999"
+check "order without key is refused"      401 "$BASE/orders/T-1002?customer_id=tg-100"
+check "order with a wrong key is refused" 401 -H "X-API-Key: wrong" "$BASE/orders/T-1002?customer_id=tg-100"
+check "known order"                       200 -H "X-API-Key: $KEY" "$BASE/orders/T-1002?customer_id=tg-100"
+check "unknown order"                     404 -H "X-API-Key: $KEY" "$BASE/orders/T-9999?customer_id=tg-100"
+check "someone else's order looks unknown" 404 -H "X-API-Key: $KEY" "$BASE/orders/T-1002?customer_id=tg-200"
 check "chat without key is refused"       401 -X POST -H "Content-Type: application/json" \
-  -d '{"conversation_id":"s1","message":"hi"}' "$BASE/chat"
+  -d '{"conversation_id":"s1","customer_id":"tg-100","message":"hi"}' "$BASE/chat"
 check "empty message is rejected"         422 -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"conversation_id":"s1","message":""}' "$BASE/chat"
+  -d '{"conversation_id":"s1","customer_id":"tg-100","message":""}' "$BASE/chat"
 check "chat works"                        200 -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"conversation_id":"s1","message":"Where is T-1002?"}' "$BASE/chat"
+  -d '{"conversation_id":"s1","customer_id":"tg-100","message":"Where is T-1002?"}' "$BASE/chat"

@@ -35,45 +35,46 @@ def use_fake_search(monkeypatch, chunks: list[dict]) -> list[str]:
     return queries
 
 
+CUSTOMER = "tg-100"
 CHUNK = {"source": "returns.md", "title": "Opened tea", "text": "We cannot take back opened tea."}
 
 
 def test_search_knowledge_returns_chunks_as_json(monkeypatch):
     # Regression test: the wrapper once crashed with "'dict' object has no attribute 'source'".
     use_fake_search(monkeypatch, [CHUNK])
-    text, is_error = asyncio.run(run_tool("search_knowledge", {"query": "opened tea"}))
+    text, is_error = asyncio.run(run_tool("search_knowledge", {"query": "opened tea"}, CUSTOMER))
     assert not is_error
     assert json.loads(text) == [CHUNK]
 
 
 def test_search_knowledge_passes_the_query_to_search(monkeypatch):
     queries = use_fake_search(monkeypatch, [CHUNK])
-    asyncio.run(run_tool("search_knowledge", {"query": "can I return tea?"}))
+    asyncio.run(run_tool("search_knowledge", {"query": "can I return tea?"}, CUSTOMER))
     assert queries == ["can I return tea?"]
 
 
 def test_search_knowledge_nothing_found_is_a_clear_signal_not_an_error(monkeypatch):
     use_fake_search(monkeypatch, [])
-    text, is_error = asyncio.run(run_tool("search_knowledge", {"query": "bitcoin"}))
+    text, is_error = asyncio.run(run_tool("search_knowledge", {"query": "bitcoin"}, CUSTOMER))
     assert not is_error  # "no results" is data for the model, not a failure
     assert json.loads(text) == [{"error": "no relevant knowledge found"}]
 
 
 def test_search_knowledge_empty_query_is_rejected_before_search(monkeypatch):
     queries = use_fake_search(monkeypatch, [CHUNK])
-    _, is_error = asyncio.run(run_tool("search_knowledge", {"query": ""}))
+    _, is_error = asyncio.run(run_tool("search_knowledge", {"query": ""}, CUSTOMER))
     assert is_error
     assert queries == []  # search was never called
 
 
 def test_search_knowledge_missing_query_is_an_error(monkeypatch):
     use_fake_search(monkeypatch, [CHUNK])
-    _, is_error = asyncio.run(run_tool("search_knowledge", {}))
+    _, is_error = asyncio.run(run_tool("search_knowledge", {}, CUSTOMER))
     assert is_error
 
 
 def test_unknown_tool_name_is_an_error():
-    _, is_error = asyncio.run(run_tool("no_such_tool", {}))
+    _, is_error = asyncio.run(run_tool("no_such_tool", {}, CUSTOMER))
     assert is_error
 
 
@@ -83,7 +84,7 @@ def test_tool_that_raises_is_reported_as_error_not_crash(monkeypatch):
 
     monkeypatch.setattr(agent, "SessionLocal", FakeSession)
     monkeypatch.setattr(agent, "search", broken_search)
-    text, is_error = asyncio.run(run_tool("search_knowledge", {"query": "tea"}))
+    text, is_error = asyncio.run(run_tool("search_knowledge", {"query": "tea"}, CUSTOMER))
     assert is_error
     assert "database is down" in text
 
@@ -91,3 +92,52 @@ def test_tool_that_raises_is_reported_as_error_not_crash(monkeypatch):
 def test_every_tool_definition_has_a_registered_function():
     # If you add a tool to TOOLS but forget REGISTRY (or the other way round), this fails.
     assert {tool["name"] for tool in TOOLS} == set(agent.REGISTRY)
+
+
+class FakeOrder:
+    id = "T-1002"
+    status = "shipped"
+    carrier = "DHL"
+    eta = None
+    delivered_on = None
+
+
+def use_fake_orders(monkeypatch) -> list[tuple[str, str]]:
+    """Fake get_order that behaves like the real one: only the owner (tg-100) sees T-1002."""
+    calls: list[tuple[str, str]] = []
+
+    async def fake_get_order(session, order_id, customer_id):
+        calls.append((order_id, customer_id))
+        return FakeOrder() if (order_id, customer_id) == ("T-1002", "tg-100") else None
+
+    monkeypatch.setattr(agent, "SessionLocal", FakeSession)
+    monkeypatch.setattr(agent, "get_order", fake_get_order)
+    return calls
+
+
+def test_order_status_owner_sees_the_order(monkeypatch):
+    use_fake_orders(monkeypatch)
+    text, is_error = asyncio.run(run_tool("get_order_status", {"order_id": "T-1002"}, "tg-100"))
+    assert not is_error
+    assert json.loads(text)["status"] == "shipped"
+
+
+def test_order_status_stranger_gets_the_same_answer_as_for_a_missing_order(monkeypatch):
+    use_fake_orders(monkeypatch)
+    stranger, _ = asyncio.run(run_tool("get_order_status", {"order_id": "T-1002"}, "tg-200"))
+    missing, _ = asyncio.run(run_tool("get_order_status", {"order_id": "T-9999"}, "tg-100"))
+    assert json.loads(stranger) == json.loads(missing) == {"error": "order not found"}
+
+
+def test_customer_id_comes_from_the_code_not_from_the_model(monkeypatch):
+    calls = use_fake_orders(monkeypatch)
+    # The model tries to smuggle in another customer_id: the extra field must be ignored.
+    asyncio.run(
+        run_tool("get_order_status", {"order_id": "T-1002", "customer_id": "tg-100"}, "tg-200")
+    )
+    assert calls == [("T-1002", "tg-200")]
+
+
+def test_the_model_is_not_shown_customer_id_in_any_tool_schema():
+    for tool in TOOLS:
+        assert "customer_id" not in tool["input_schema"].get("properties", {})

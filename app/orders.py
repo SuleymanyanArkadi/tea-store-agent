@@ -13,8 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Order
 
 
-async def get_order(session: AsyncSession, order_id: str) -> Order | None:
-    return await session.get(Order, order_id)
+async def get_order(session: AsyncSession, order_id: str, customer_id: str) -> Order | None:
+    res = await session.execute(
+        select(Order).where(Order.id == order_id, Order.customer_id == customer_id)
+    )
+    return res.scalar_one_or_none()
 
 
 async def count_by_status(session: AsyncSession) -> dict[str, int]:

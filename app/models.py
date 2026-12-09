@@ -20,6 +20,7 @@ from app.db import Base
 class Order(Base):
     __tablename__ = "orders"
     id: Mapped[str] = mapped_column(primary_key=True)
+    customer_id: Mapped[str] = mapped_column(index=True)
     status: Mapped[str]
     carrier: Mapped[str | None] = mapped_column(nullable=True)
     eta: Mapped[date | None] = mapped_column(nullable=True)
