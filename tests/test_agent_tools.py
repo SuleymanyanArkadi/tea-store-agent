@@ -172,3 +172,30 @@ def test_handoff_without_a_reason_is_rejected_before_the_database(monkeypatch):
     assert asyncio.run(run_tool("handoff_to_human", {"reason": ""}, CUSTOMER))[1]
     assert asyncio.run(run_tool("handoff_to_human", {"reason": "x" * 501}, CUSTOMER))[1]
     assert calls == []
+
+
+def use_fake_cancel(monkeypatch, result: dict) -> list[tuple[str, str]]:
+    calls: list[tuple[str, str]] = []
+
+    async def fake_cancel_order(session, order_id, customer_id):
+        calls.append((order_id, customer_id))
+        return result
+
+    monkeypatch.setattr(agent, "SessionLocal", FakeSession)
+    monkeypatch.setattr(agent, "cancel_order", fake_cancel_order)
+    return calls
+
+
+def test_cancel_order_uses_the_customer_from_the_context(monkeypatch):
+    calls = use_fake_cancel(monkeypatch, {"status": "cancelled"})
+    raw = {"order_id": "T-1003", "customer_id": "tg-100"}  # the model tries to be someone else
+    text, is_error = asyncio.run(run_tool("cancel_order", raw, STRANGER))
+    assert not is_error
+    assert json.loads(text) == {"status": "cancelled"}
+    assert calls == [("T-1003", "tg-200")]
+
+
+def test_cancel_order_without_order_id_never_reaches_the_database(monkeypatch):
+    calls = use_fake_cancel(monkeypatch, {"status": "cancelled"})
+    assert asyncio.run(run_tool("cancel_order", {}, CUSTOMER))[1]
+    assert calls == []

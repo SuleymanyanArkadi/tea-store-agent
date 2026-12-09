@@ -12,7 +12,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.handoffs import create_handoff
 from app.knowledge import search
-from app.orders import get_order
+from app.orders import cancel_order, get_order
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,10 @@ class HandoffArgs(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class CancelOrderArgs(BaseModel):
+    order_id: str
+
+
 async def get_order_status(args: OrderArgs, request_context: RequestContext) -> dict:
     async with SessionLocal() as session:
         order = await get_order(session, args.order_id, request_context.customer_id)
@@ -84,10 +88,17 @@ async def handoff_to_human(args: HandoffArgs, request_context: RequestContext) -
         return res
 
 
+async def cancel_order_tool(args: CancelOrderArgs, request_context: RequestContext) -> dict:
+    async with SessionLocal() as session:
+        res = await cancel_order(session, args.order_id, request_context.customer_id)
+        return res
+
+
 REGISTRY: dict = {
     "get_order_status": (OrderArgs, get_order_status),
     "search_knowledge": (KnowledgeSearchArgs, search_knowledge),
     "handoff_to_human": (HandoffArgs, handoff_to_human),
+    "cancel_order": (CancelOrderArgs, cancel_order_tool),
 }
 
 TOOLS: list[dict] = [
@@ -122,6 +133,23 @@ TOOLS: list[dict] = [
             "if a human has already been called in this conversation; do not call it again then."
         ),
         "input_schema": HandoffArgs.model_json_schema(),
+    },
+    {
+        "name": "cancel_order",
+        "description": (
+            "Cancel the customer's order. Use it only when the customer clearly asks to cancel "
+            "a specific order. Before calling it, ask the customer to confirm the order number, "
+            "and call it only after they confirm. "
+            "The input is a JSON object with one property: 'order_id' (string). "
+            "An order can be cancelled only while its status is 'processing'. "
+            "This tool only changes the order status; it does not return money, so never "
+            "promise a refund amount or a refund date. "
+            "Returns {'status': 'cancelled'}, {'status': 'already_cancelled'} if the order "
+            "was cancelled earlier, or {'error': ...}: 'order not found', or "
+            "'cannot cancel: order is <status>' (for example, it has already shipped). "
+            "After an error, explain it to the customer and do not retry the call."
+        ),
+        "input_schema": CancelOrderArgs.model_json_schema(),
     },
 ]
 

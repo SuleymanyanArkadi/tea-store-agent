@@ -1,12 +1,3 @@
-"""Lesson 4, part B: reading orders through a session.
-
-TODO 2: write  async def get_order(session: AsyncSession, order_id: str) -> Order | None
-using  await session.get(Order, order_id)  (look up by primary key).
-
-TODO 3: write  async def count_by_status(session) -> dict[str, int]
-using select(Order.status, func.count()).group_by(Order.status)  and  await session.execute(...).
-"""
-
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,3 +14,24 @@ async def get_order(session: AsyncSession, order_id: str, customer_id: str) -> O
 async def count_by_status(session: AsyncSession) -> dict[str, int]:
     result = await session.execute(select(Order.status, func.count()).group_by(Order.status))
     return {status: count for status, count in result.all()}
+
+
+async def cancel_order(session: AsyncSession, order_id: str, customer_id: str) -> dict:
+    async with session.begin():
+        order = await session.execute(
+            select(Order)
+            .where(Order.id == order_id, Order.customer_id == customer_id)
+            .with_for_update()
+        )
+        order = order.scalar_one_or_none()
+
+        if not order:
+            return {"error": "order not found"}
+        elif order.status == "cancelled":
+            return {"status": "already_cancelled"}
+        elif order.status != "processing":
+            return {"error": f"cannot cancel: order is '{order.status}'"}
+
+        order.status = "cancelled"
+
+        return {"status": "cancelled"}
