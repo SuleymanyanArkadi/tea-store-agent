@@ -45,3 +45,23 @@ class KnowledgeChunk(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (Index("ix_knowledge_chunks_search", "search", postgresql_using="gin"),)
+
+
+class Handoff(Base):
+    __tablename__ = "handoffs"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    customer_id: Mapped[str]
+    conversation_id: Mapped[str]
+    reason: Mapped[str]
+    status: Mapped[str] = mapped_column(server_default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index(
+            "uq_handoffs_open",
+            "customer_id",
+            "conversation_id",
+            unique=True,
+            postgresql_where=(status == "open"),
+        ),
+    )

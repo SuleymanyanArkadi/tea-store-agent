@@ -9,7 +9,7 @@ from anthropic import AsyncAnthropic
 from fastapi import Depends, FastAPI, Header, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent import answer
+from app.agent import RequestContext, answer
 from app.config import settings
 from app.db import SessionLocal
 from app.orders import get_order
@@ -64,6 +64,7 @@ async def get_order_endpoint(
 async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
     history = HISTORIES.setdefault((chat_in.conversation_id, chat_in.customer_id), [])
     history.append({"role": "user", "content": chat_in.message})
-    response = await answer(client, chat_in.customer_id, history)
+    ctx = RequestContext(customer_id=chat_in.customer_id, conversation_id=chat_in.conversation_id)
+    response = await answer(client, ctx, history)
     print(f"Assistant response: {response}")  # Debugging statement
     return ChatOut(answer=response)

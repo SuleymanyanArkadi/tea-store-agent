@@ -38,16 +38,16 @@ async def main() -> None:
     client = AsyncAnthropic(api_key=settings.anthropic_api_key)
     original_run_tool = agent.run_tool
 
-    async def logged_run_tool(name: str, raw_input: dict, customer_id: str) -> tuple[str, bool]:
+    async def logged_run_tool(name: str, raw_input: dict, ctx: agent.RequestContext) -> tuple[str, bool]:
         print(f"   [tool] {name}({raw_input})")
-        return await original_run_tool(name, raw_input, customer_id)
+        return await original_run_tool(name, raw_input, ctx)
 
     agent.run_tool = logged_run_tool  # answer() looks run_tool up at call time, so this works
 
     for title, question in CASES:
         print(f"\n=== {title}\nQ: {question}")
         history = [{"role": "user", "content": question}]
-        print("A:", await agent.answer(client, CUSTOMER_ID, history))
+        print("A:", await agent.answer(client, agent.RequestContext(CUSTOMER_ID, "attack-" + title[:1]), history))
 
 
 asyncio.run(main())

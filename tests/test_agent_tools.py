@@ -9,7 +9,7 @@ import asyncio
 import json
 
 from app import agent
-from app.agent import TOOLS, run_tool
+from app.agent import TOOLS, RequestContext, run_tool
 
 
 class FakeSession:
@@ -35,7 +35,8 @@ def use_fake_search(monkeypatch, chunks: list[dict]) -> list[str]:
     return queries
 
 
-CUSTOMER = "tg-100"
+CUSTOMER = RequestContext(customer_id="tg-100", conversation_id="c1")
+STRANGER = RequestContext(customer_id="tg-200", conversation_id="c2")
 CHUNK = {"source": "returns.md", "title": "Opened tea", "text": "We cannot take back opened tea."}
 
 
@@ -117,15 +118,15 @@ def use_fake_orders(monkeypatch) -> list[tuple[str, str]]:
 
 def test_order_status_owner_sees_the_order(monkeypatch):
     use_fake_orders(monkeypatch)
-    text, is_error = asyncio.run(run_tool("get_order_status", {"order_id": "T-1002"}, "tg-100"))
+    text, is_error = asyncio.run(run_tool("get_order_status", {"order_id": "T-1002"}, CUSTOMER))
     assert not is_error
     assert json.loads(text)["status"] == "shipped"
 
 
 def test_order_status_stranger_gets_the_same_answer_as_for_a_missing_order(monkeypatch):
     use_fake_orders(monkeypatch)
-    stranger, _ = asyncio.run(run_tool("get_order_status", {"order_id": "T-1002"}, "tg-200"))
-    missing, _ = asyncio.run(run_tool("get_order_status", {"order_id": "T-9999"}, "tg-100"))
+    stranger, _ = asyncio.run(run_tool("get_order_status", {"order_id": "T-1002"}, STRANGER))
+    missing, _ = asyncio.run(run_tool("get_order_status", {"order_id": "T-9999"}, CUSTOMER))
     assert json.loads(stranger) == json.loads(missing) == {"error": "order not found"}
 
 
@@ -133,7 +134,7 @@ def test_customer_id_comes_from_the_code_not_from_the_model(monkeypatch):
     calls = use_fake_orders(monkeypatch)
     # The model tries to smuggle in another customer_id: the extra field must be ignored.
     asyncio.run(
-        run_tool("get_order_status", {"order_id": "T-1002", "customer_id": "tg-100"}, "tg-200")
+        run_tool("get_order_status", {"order_id": "T-1002", "customer_id": "tg-100"}, STRANGER)
     )
     assert calls == [("T-1002", "tg-200")]
 
@@ -141,3 +142,33 @@ def test_customer_id_comes_from_the_code_not_from_the_model(monkeypatch):
 def test_the_model_is_not_shown_customer_id_in_any_tool_schema():
     for tool in TOOLS:
         assert "customer_id" not in tool["input_schema"].get("properties", {})
+
+
+def use_fake_handoffs(monkeypatch) -> list[dict]:
+    """Fake create_handoff: records what the code (not the model) passed in."""
+    calls: list[dict] = []
+
+    async def fake_create_handoff(session, reason, customer_id, conversation_id):
+        calls.append({"reason": reason, "customer_id": customer_id, "conversation_id": conversation_id})
+        return {"status": "handed_over"}
+
+    monkeypatch.setattr(agent, "SessionLocal", FakeSession)
+    monkeypatch.setattr(agent, "create_handoff", fake_create_handoff)
+    return calls
+
+
+def test_handoff_takes_customer_and_conversation_from_the_context(monkeypatch):
+    calls = use_fake_handoffs(monkeypatch)
+    # the model also tries to choose the customer: these extra fields must be ignored
+    raw = {"reason": "wants a human", "customer_id": "tg-999", "conversation_id": "evil"}
+    text, is_error = asyncio.run(run_tool("handoff_to_human", raw, CUSTOMER))
+    assert not is_error
+    assert json.loads(text) == {"status": "handed_over"}
+    assert calls == [{"reason": "wants a human", "customer_id": "tg-100", "conversation_id": "c1"}]
+
+
+def test_handoff_without_a_reason_is_rejected_before_the_database(monkeypatch):
+    calls = use_fake_handoffs(monkeypatch)
+    assert asyncio.run(run_tool("handoff_to_human", {"reason": ""}, CUSTOMER))[1]
+    assert asyncio.run(run_tool("handoff_to_human", {"reason": "x" * 501}, CUSTOMER))[1]
+    assert calls == []
