@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import Computed, DateTime, Index, func
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
@@ -16,6 +17,18 @@ class Order(Base):
     eta: Mapped[date | None] = mapped_column(nullable=True)
     delivered_on: Mapped[date | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    id: Mapped[int] = mapped_column(autoincrement=True, primary_key=True)
+    customer_id: Mapped[str]
+    conversation_id: Mapped[str]
+    role: Mapped[str]
+    content: Mapped[Any] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (Index("ix_messages_conversation", "customer_id", "conversation_id", "id"),)
 
 
 class KnowledgeChunk(Base):

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import RequestContext, answer
 from app.config import settings
 from app.db import SessionLocal
+from app.history import ConversationChanged, load_history, save_messages
 from app.jobs import enqueue
 from app.models import Job
 from app.orders import get_order
@@ -19,9 +20,6 @@ from app.schemas import ChatIn, ChatOut, DocumentIn, OrderOut
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 app = FastAPI(title="Tea store agent")
-
-# Conversations live in memory for now (lost on restart). A later lesson moves them to the DB.
-HISTORIES: dict[tuple[str, str], list[dict]] = {}
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
@@ -69,11 +67,27 @@ async def get_order_endpoint(
 #   Protect it with the API key as well.
 @app.post("/chat", dependencies=[Depends(require_api_key)])
 async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
-    history = HISTORIES.setdefault((chat_in.conversation_id, chat_in.customer_id), [])
+    async with SessionLocal() as session:
+        history = await load_history(session, chat_in.customer_id, chat_in.conversation_id)
+    before = len(history)
+
     history.append({"role": "user", "content": chat_in.message})
     ctx = RequestContext(customer_id=chat_in.customer_id, conversation_id=chat_in.conversation_id)
     response = await answer(client, ctx, history)
-    print(f"Assistant response: {response}")  # Debugging statement
+
+    try:
+        async with SessionLocal() as session:
+            await save_messages(
+                session,
+                chat_in.customer_id,
+                chat_in.conversation_id,
+                history[before:],
+                expected_count=before,
+            )
+    except ConversationChanged:
+        # Another message of this conversation was saved while the model was thinking.
+        raise HTTPException(409, "The conversation changed meanwhile, please send it again")
+
     return ChatOut(answer=response)
 
 
