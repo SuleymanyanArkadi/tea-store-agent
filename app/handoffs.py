@@ -1,6 +1,7 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.jobs import enqueue
 from app.models import Handoff
 
 
@@ -12,8 +13,10 @@ async def create_handoff(
         customer_id=customer_id,
         conversation_id=conversation_id,
     )
-    session.add(handoff)
     try:
+        session.add(handoff)
+        await session.flush()
+        await enqueue(session, "notify_operator", {"handoff_id": handoff.id})
         await session.commit()
     except IntegrityError:
         # This means there's already an open handoff for this customer and conversation.

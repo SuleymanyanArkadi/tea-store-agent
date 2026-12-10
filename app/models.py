@@ -1,17 +1,7 @@
-"""Lesson 4, part B: the Order model.
-
-TODO 1: write class Order(Base) that describes the SAME table you created by hand:
-  id (str, primary key), status (str), carrier (str or None), eta (date or None),
-  created_at (datetime with timezone, server default now()).
-Use SQLAlchemy 2 style:  id: Mapped[str] = mapped_column(primary_key=True)
-and  Mapped[str | None]  for columns that may be empty.
-Docs: https://docs.sqlalchemy.org/en/20/orm/mapped_attributes.html (try yourself first).
-"""
-
 from datetime import date, datetime
 
 from sqlalchemy import Computed, DateTime, Index, func
-from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -55,6 +45,7 @@ class Handoff(Base):
     reason: Mapped[str]
     status: Mapped[str] = mapped_column(server_default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         Index(
@@ -63,5 +54,26 @@ class Handoff(Base):
             "conversation_id",
             unique=True,
             postgresql_where=(status == "open"),
+        ),
+    )
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    type: Mapped[str]
+    payload: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(server_default="pending")
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    max_attempts: Mapped[int] = mapped_column(server_default="3")
+    last_error: Mapped[str | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_jobs_status",
+            "id",
+            postgresql_where=(status == "pending"),
         ),
     )
