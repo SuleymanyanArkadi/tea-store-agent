@@ -65,6 +65,20 @@ async def ingest(session, folder: Path) -> int:
     return count
 
 
+async def ingest_document(session, source: str, text: str) -> int:
+    await session.execute(delete(KnowledgeChunk).where(KnowledgeChunk.source == source))
+
+    chunks = split_markdown(text, source)
+    count = 0
+    for chunk in chunks:
+        new_chunk = KnowledgeChunk(**chunk)
+        session.add(new_chunk)
+        count += 1
+
+    await session.commit()
+    return count
+
+
 async def search(session, query: str, limit: int = 4) -> list[dict]:
     """Search for chunks matching the query. Return a list of dicts with source, title, text."""
 

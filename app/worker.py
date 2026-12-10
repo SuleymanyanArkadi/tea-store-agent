@@ -7,6 +7,7 @@ from sqlalchemy import func
 
 from app.db import SessionLocal
 from app.jobs import claim_next, mark_done, mark_failed, requeue_stuck
+from app.knowledge import ingest_document
 from app.models import Handoff
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,20 @@ async def handle_notify_operator(payload) -> None:
         await session.commit()
 
 
-HANDLERS: dict[str, Callable] = {"echo": handle_echo, "notify_operator": handle_notify_operator}
+async def handle_ingest_document(payload):
+    if "filename" not in payload or "content" not in payload:
+        raise ValueError("ingest_document: payload has no filename or content")
+
+    async with SessionLocal() as session:
+        fragments_count = await ingest_document(session, payload["filename"], payload["content"])
+        logger.info("INGEST_DOCUMENT: new document fragments count %s", fragments_count)
+
+
+HANDLERS: dict[str, Callable] = {
+    "echo": handle_echo,
+    "notify_operator": handle_notify_operator,
+    "ingest_document": handle_ingest_document,
+}
 POLL_SECONDS = 1
 REQUEUE_EVERY = 30  # secs
 

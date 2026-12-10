@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import RequestContext, answer
 from app.config import settings
 from app.db import SessionLocal
+from app.jobs import enqueue
+from app.models import Job
 from app.orders import get_order
-from app.schemas import ChatIn, ChatOut, OrderOut
+from app.schemas import ChatIn, ChatOut, DocumentIn, OrderOut
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 app = FastAPI(title="Tea store agent")
@@ -42,6 +44,11 @@ async def require_api_key(x_api_key: str = Header(default="")) -> None:
         raise HTTPException(401, "Invalid API key")
 
 
+async def require_admin_key(x_admin_key: str = Header(default="")) -> None:
+    if not settings.admin_key or not secrets.compare_digest(x_admin_key, settings.admin_key):
+        raise HTTPException(401, "Invalid admin key")
+
+
 # TODO 3: GET /orders/{order_id} -> OrderOut.
 #   Use get_order(session, order_id) with session = Depends(get_session).
 #   Unknown order -> HTTPException(404). Protect it with Depends(require_api_key).
@@ -68,3 +75,24 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
     response = await answer(client, ctx, history)
     print(f"Assistant response: {response}")  # Debugging statement
     return ChatOut(answer=response)
+
+
+@app.post("/documents", status_code=202, dependencies=[Depends(require_admin_key)])
+async def documents_endpoint(
+    document: DocumentIn, session: AsyncSession = Depends(get_session)
+) -> dict:
+    job_id = await enqueue(
+        session, "ingest_document", {"filename": document.filename, "content": document.content}
+    )
+    await session.commit()
+    return {"job_id": job_id}
+
+
+@app.get("/jobs/{job_id}", dependencies=[Depends(require_admin_key)])
+async def get_job_endpoint(job_id: int, session: AsyncSession = Depends(get_session)) -> dict:
+    job = await session.get(Job, job_id)
+
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    return {"status": job.status, "attempts": job.attempts, "last_error": job.last_error}

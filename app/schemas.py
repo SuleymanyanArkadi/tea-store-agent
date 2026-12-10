@@ -31,3 +31,8 @@ class ChatIn(BaseModel):
 
 class ChatOut(BaseModel):
     answer: str
+
+
+class DocumentIn(BaseModel):
+    filename: str = Field(pattern=r"^[a-z0-9_-]+\.md$", max_length=100)
+    content: str = Field(min_length=1, max_length=100_000)
