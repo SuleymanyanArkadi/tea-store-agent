@@ -1,4 +1,4 @@
-"""The agent from lesson 5, moved into the app so the API can use it."""
+"""The agent: a tool-use loop with parallel tool calls."""
 
 import asyncio
 import json

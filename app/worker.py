@@ -33,7 +33,7 @@ async def handle_notify_operator(payload) -> None:
             logger.info("handoff %s was already notified, skipping", handoff.id)
             return
 
-        # Lesson 11 replaces this line with a real message (Telegram) to the operator.
+        # Placeholder: a real message to the operator (Telegram) replaces this log line.
         logger.info(
             "NOTIFY OPERATOR: handoff %s, customer %s, reason %s",
             handoff.id,

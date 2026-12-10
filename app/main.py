@@ -1,5 +1,5 @@
-"""Lesson 6: the HTTP API.  Run:  uv run uvicorn app.main:app --reload
-Then open http://127.0.0.1:8000/docs : FastAPI builds this page from your code.
+"""The HTTP API.  Run:  uv run uvicorn app.main:app --reload
+Interactive docs: http://127.0.0.1:8000/docs
 """
 
 import secrets
@@ -33,10 +33,6 @@ async def health() -> dict:
     return {"status": "ok"}
 
 
-# TODO 2: an API-key check, used as a dependency.
-#   async def require_api_key(x_api_key: str = Header(default="")) -> None:
-#   If settings.api_key is empty or the key does not match -> raise HTTPException(401).
-#   Compare with secrets.compare_digest(a, b), not ==  (find out why in the lesson questions).
 async def require_api_key(x_api_key: str = Header(default="")) -> None:
     if not settings.api_key or not secrets.compare_digest(x_api_key, settings.api_key):
         raise HTTPException(401, "Invalid API key")
@@ -47,9 +43,6 @@ async def require_admin_key(x_admin_key: str = Header(default="")) -> None:
         raise HTTPException(401, "Invalid admin key")
 
 
-# TODO 3: GET /orders/{order_id} -> OrderOut.
-#   Use get_order(session, order_id) with session = Depends(get_session).
-#   Unknown order -> HTTPException(404). Protect it with Depends(require_api_key).
 @app.get("/orders/{order_id}", dependencies=[Depends(require_api_key)])
 async def get_order_endpoint(
     order_id: str, customer_id: str, session: AsyncSession = Depends(get_session)
@@ -60,11 +53,6 @@ async def get_order_endpoint(
     return OrderOut.model_validate(order)
 
 
-# TODO 4: POST /chat (body ChatIn) -> ChatOut.
-#   Take the history for conversation_id from HISTORIES (create an empty list if new),
-#   append the user message, call answer(client, history) from app.agent, return the text.
-#   Create ONE AsyncAnthropic(api_key=settings.anthropic_api_key) for the whole app, not per request.
-#   Protect it with the API key as well.
 @app.post("/chat", dependencies=[Depends(require_api_key)])
 async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
     async with SessionLocal() as session:
