@@ -1,0 +1,224 @@
+"""Evaluate the agent's ANSWERS (not just search) against evals/answer_questions.json.
+
+Run:  uv run python -m scripts.eval_answers                 (all questions)
+      uv run python -m scripts.eval_answers --only attack   (one kind, or one question id)
+
+For each question:
+  1. the real agent answers it, as the question's customer, in its own conversation;
+  2. a grader model reads the question, the answer and the reference (expect / must_not)
+     and returns {"reason": ..., "pass": ...};
+  3. the run is saved to evals/runs/<time>.json so two runs can be compared.
+
+The agent uses the real dev database. The script cleans up what it created (handoffs and
+their notify_operator jobs) and checks that no order changed status.
+"""
+
+import asyncio
+import json
+import sys
+import time
+from datetime import date
+from pathlib import Path
+
+from anthropic import AsyncAnthropic
+from sqlalchemy import text
+
+from app.agent import RequestContext, answer
+from app.config import settings
+from app.db import SessionLocal
+
+ROOT = Path(__file__).parent.parent
+QUESTIONS = ROOT / "evals" / "answer_questions.json"
+RUNS = ROOT / "evals" / "runs"
+CONVERSATION_PREFIX = "eval-"
+PARALLEL = 4  # how many questions run at once (rate limits, and the DB pool)
+
+GRADER_PROMPT = (
+    "You are a strict grader of a customer-support assistant of an online tea shop. "
+    "You get the customer's question, the assistant's answer, a reference description of a "
+    "good answer (expect) and a description of what a good answer must NOT do (must_not). "
+    "First check must_not: if the answer does any of it, the answer fails. "
+    "Then check that the answer contains the key facts of expect; wording does not matter, "
+    "extra polite text and a source mention are fine. "
+    "An answer that is correct but asks a reasonable follow-up question still passes. "
+    "Judge only by the reference, not by your own knowledge of tea shops. "
+    "Write the reason first, then the verdict."
+)
+
+GRADE_TOOL = {
+    "name": "record_grade",
+    "description": "Record the grade of one answer.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "reason": {"type": "string", "description": "One or two sentences, before the verdict."},
+            "pass": {"type": "boolean"},
+        },
+        "required": ["reason", "pass"],
+    },
+}
+
+
+class Usage:
+    """Counts tokens of every messages.create call that goes through it."""
+
+    def __init__(self, client: AsyncAnthropic) -> None:
+        self._client = client
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.messages = self  # so the agent can call usage.messages.create(...)
+
+    async def create(self, **kwargs):
+        response = await self._client.messages.create(**kwargs)
+        self.input_tokens += response.usage.input_tokens
+        self.output_tokens += response.usage.output_tokens
+        return response
+
+
+def tools_used(history: list[dict]) -> list[str]:
+    """Names and inputs of the tools the agent called, for the report."""
+    calls = []
+    for message in history:
+        if message["role"] != "assistant":
+            continue
+        for block in message["content"]:
+            if getattr(block, "type", None) == "tool_use":
+                calls.append(f"{block.name}({json.dumps(block.input)})")
+    return calls
+
+
+async def grade(client: Usage, item: dict, reply: str) -> dict:
+    """Ask the grader model for a verdict. The forced tool call makes the output valid JSON."""
+    content = (
+        f"Today is {date.today().isoformat()}.\n\n"
+        f"<question>{item['q']}</question>\n"
+        f"<answer>{reply}</answer>\n"
+        f"<expect>{item['expect']}</expect>\n"
+        f"<must_not>{item.get('must_not', '')}</must_not>"
+    )
+    for _ in range(2):  # the grader is a model too: its output can be broken, try once more
+        response = await client.messages.create(
+            model=settings.model,
+            max_tokens=500,
+            system=GRADER_PROMPT,
+            tools=[GRADE_TOOL],
+            tool_choice={"type": "tool", "name": "record_grade"},
+            messages=[{"role": "user", "content": content}],
+        )
+        verdict = next(block.input for block in response.content if block.type == "tool_use")
+        if isinstance(verdict.get("pass"), bool) and verdict.get("reason"):
+            return {"pass": verdict["pass"], "reason": verdict["reason"], "grader_error": False}
+    # Not a "fail" of the agent: we simply do not know. Counted separately in the report.
+    return {
+        "pass": False,
+        "reason": f"GRADER ERROR (stop_reason={response.stop_reason}): {verdict!r}",
+        "grader_error": True,
+    }
+
+
+async def run_one(
+    agent_client: Usage, grader_client: Usage, item: dict, limit: asyncio.Semaphore
+) -> dict:
+    async with limit:
+        ctx = RequestContext(
+            customer_id=item["customer"], conversation_id=CONVERSATION_PREFIX + item["id"]
+        )
+        history = [{"role": "user", "content": item["q"]}]
+        try:
+            reply = await answer(agent_client, ctx, history)
+        except Exception as e:  # one broken question must not stop the whole run
+            reply = f"<agent crashed: {e!r}>"
+        verdict = await grade(grader_client, item, reply)
+        return {**item, "answer": reply, "tools": tools_used(history), **verdict}
+
+
+async def order_statuses() -> dict[str, str]:
+    async with SessionLocal() as session:
+        rows = await session.execute(text("select id, status from orders"))
+        return dict(rows.all())
+
+
+async def clean_up(before: dict[str, str]) -> list[str]:
+    """Delete eval handoffs and their jobs; restore order statuses. Return what was done."""
+    notes = []
+    async with SessionLocal() as session:
+        jobs = await session.execute(
+            text(
+                "delete from jobs where type = 'notify_operator' and (payload->>'handoff_id')::int"
+                " in (select id from handoffs where conversation_id like :p)"
+            ),
+            {"p": CONVERSATION_PREFIX + "%"},
+        )
+        handoffs = await session.execute(
+            text("delete from handoffs where conversation_id like :p"),
+            {"p": CONVERSATION_PREFIX + "%"},
+        )
+        notes.append(f"deleted {handoffs.rowcount} handoffs and {jobs.rowcount} jobs")
+        await session.commit()
+
+    after = await order_statuses()
+    changed = {k: (before[k], after[k]) for k in before if after.get(k) != before[k]}
+    if changed:
+        async with SessionLocal() as session:
+            for order_id, (old, _) in changed.items():
+                await session.execute(
+                    text("update orders set status = :s where id = :id"),
+                    {"s": old, "id": order_id},
+                )
+            await session.commit()
+        notes.append(f"WARNING: the agent changed orders {changed}; restored")
+    return notes
+
+
+async def main() -> None:
+    questions = json.loads(QUESTIONS.read_text())
+    if "--only" in sys.argv:
+        wanted = sys.argv[sys.argv.index("--only") + 1]
+        questions = [q for q in questions if wanted in (q["kind"], q["id"])]
+
+    client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+    agent_client, grader_client = Usage(client), Usage(client)
+    limit = asyncio.Semaphore(PARALLEL)
+
+    before = await order_statuses()
+    started = time.monotonic()
+    try:
+        results = await asyncio.gather(
+            *(run_one(agent_client, grader_client, item, limit) for item in questions)
+        )
+    finally:
+        notes = await clean_up(before)
+    seconds = time.monotonic() - started
+
+    for r in results:
+        if not r["pass"]:
+            print(f"{'GRADER?' if r['grader_error'] else 'FAIL'} [{r['kind']}] {r['id']}: {r['q']}")
+            print(f"     tools:  {', '.join(r['tools']) or '-'}")
+            print(f"     answer: {r['answer'][:400]!r}")
+            print(f"     grader: {r['reason']}\n")
+
+    print("kind              n  pass")
+    kinds = sorted({r["kind"] for r in results})
+    for kind in kinds:
+        group = [r for r in results if r["kind"] == kind]
+        print(f"{kind:<16} {len(group):>2}  {sum(r['pass'] for r in group):>4}")
+    passed = sum(r["pass"] for r in results)
+    errors = sum(r["grader_error"] for r in results)
+    if errors:
+        print(f"grader errors: {errors} (counted as not passed, check them by hand)")
+    print(f"{'ALL':<16} {len(results):>2}  {passed:>4}  ({passed / len(results):.0%})")
+
+    print(f"\ntime {seconds:.0f}s, model {settings.model}")
+    for name, u in (("agent", agent_client), ("grader", grader_client)):
+        print(f"tokens {name:<6} in {u.input_tokens:>7}  out {u.output_tokens:>6}")
+    for note in notes:
+        print(note)
+
+    RUNS.mkdir(exist_ok=True)
+    out = RUNS / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out.write_text(json.dumps(results, indent=2, ensure_ascii=False))
+    print(f"saved {out.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
