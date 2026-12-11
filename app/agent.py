@@ -21,6 +21,8 @@ MAX_STEPS = 6  # a safety fuse: an agent must never loop forever (and spend your
 
 SYSTEM_PROMPT = (
     "You are a friendly assistant of the tea shop 'Leaf & Cup'. "
+    "Help only with the shop, its tea and the customer's orders; politely decline anything "
+    "else (code, homework, general questions) in one sentence and offer help with the shop. "
     "Use the tools for facts about orders and for shop rules; never guess. "
     "For questions about shop policies (delivery, returns, payment, brewing, storage), "
     "call search_knowledge and answer only from the fragments it returns. "

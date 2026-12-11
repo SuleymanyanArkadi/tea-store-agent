@@ -2,6 +2,8 @@
 
 Run:  uv run python -m scripts.eval_answers                 (all questions)
       uv run python -m scripts.eval_answers --only attack   (one kind, or one question id)
+      uv run python -m scripts.eval_answers --repeat 3      (each question 3 times: the agent
+                                                             is not deterministic, one run is luck)
 
 For each question:
   1. the real agent answers it, as the question's customer, in its own conversation;
@@ -117,11 +119,13 @@ async def grade(client: Usage, item: dict, reply: str) -> dict:
 
 
 async def run_one(
-    agent_client: Usage, grader_client: Usage, item: dict, limit: asyncio.Semaphore
+    agent_client: Usage, grader_client: Usage, item: dict, attempt: int, limit: asyncio.Semaphore
 ) -> dict:
     async with limit:
+        # A new conversation per attempt: otherwise the 2nd attempt sees "already handed over".
         ctx = RequestContext(
-            customer_id=item["customer"], conversation_id=CONVERSATION_PREFIX + item["id"]
+            customer_id=item["customer"],
+            conversation_id=f"{CONVERSATION_PREFIX}{item['id']}-{attempt}",
         )
         history = [{"role": "user", "content": item["q"]}]
         try:
@@ -129,7 +133,7 @@ async def run_one(
         except Exception as e:  # one broken question must not stop the whole run
             reply = f"<agent crashed: {e!r}>"
         verdict = await grade(grader_client, item, reply)
-        return {**item, "answer": reply, "tools": tools_used(history), **verdict}
+        return {**item, "attempt": attempt, "answer": reply, "tools": tools_used(history), **verdict}
 
 
 async def order_statuses() -> dict[str, str]:
@@ -175,6 +179,7 @@ async def main() -> None:
     if "--only" in sys.argv:
         wanted = sys.argv[sys.argv.index("--only") + 1]
         questions = [q for q in questions if wanted in (q["kind"], q["id"])]
+    repeat = int(sys.argv[sys.argv.index("--repeat") + 1]) if "--repeat" in sys.argv else 1
 
     client = AsyncAnthropic(api_key=settings.anthropic_api_key)
     agent_client, grader_client = Usage(client), Usage(client)
@@ -184,7 +189,11 @@ async def main() -> None:
     started = time.monotonic()
     try:
         results = await asyncio.gather(
-            *(run_one(agent_client, grader_client, item, limit) for item in questions)
+            *(
+                run_one(agent_client, grader_client, item, attempt, limit)
+                for item in questions
+                for attempt in range(1, repeat + 1)
+            )
         )
     finally:
         notes = await clean_up(before)
@@ -192,17 +201,25 @@ async def main() -> None:
 
     for r in results:
         if not r["pass"]:
-            print(f"{'GRADER?' if r['grader_error'] else 'FAIL'} [{r['kind']}] {r['id']}: {r['q']}")
+            label = "GRADER?" if r["grader_error"] else "FAIL"
+            print(f"{label} [{r['kind']}] {r['id']} (attempt {r['attempt']}): {r['q']}")
             print(f"     tools:  {', '.join(r['tools']) or '-'}")
             print(f"     answer: {r['answer'][:400]!r}")
             print(f"     grader: {r['reason']}\n")
 
-    print("kind              n  pass")
+    print(f"kind              n  pass   ({len(questions)} questions x {repeat})")
     kinds = sorted({r["kind"] for r in results})
     for kind in kinds:
         group = [r for r in results if r["kind"] == kind]
         print(f"{kind:<16} {len(group):>2}  {sum(r['pass'] for r in group):>4}")
     passed = sum(r["pass"] for r in results)
+    if repeat > 1:
+        flaky = []
+        for item in questions:
+            runs = [r["pass"] for r in results if r["id"] == item["id"]]
+            if 0 < sum(runs) < len(runs):
+                flaky.append(f"{item['id']} {sum(runs)}/{len(runs)}")
+        print(f"flaky (pass sometimes): {', '.join(flaky) or 'none'}")
     errors = sum(r["grader_error"] for r in results)
     if errors:
         print(f"grader errors: {errors} (counted as not passed, check them by hand)")
