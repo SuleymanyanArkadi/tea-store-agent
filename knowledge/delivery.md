@@ -15,5 +15,5 @@ Shipping is free for orders of 40 USD or more. Below that, shipping costs 6 USD 
 ## Tracking
 When your order ships, we send the carrier name and an estimated arrival date. Orders in the "processing" status have not shipped yet and have no tracking information. Packing usually takes 1 to 2 business days.
 
-## Lost parcels
-If a parcel has not arrived 5 business days after the estimated date, contact support with your order number. We will either resend the order or refund it.
+## Late or lost parcels
+If your parcel is late, delayed or has not been delivered yet, first check the estimated arrival date: carriers are sometimes a few days late. If a parcel has not arrived 5 business days after the estimated date, it counts as lost: contact support with your order number. We will either resend the order or refund it.

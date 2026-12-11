@@ -7,7 +7,7 @@
   {"kind": "direct", "q": "Do you sell gift cards?", "expect": ["faq.md|Can I buy a gift card?"]},
   {"kind": "direct", "q": "Does your tea contain nuts?", "expect": ["storage-and-caffeine.md|Allergens"]},
 
-  {"kind": "natural", "q": "My parcel still has not arrived, what should I do?", "expect": ["delivery.md|Lost parcels"]},
+  {"kind": "natural", "q": "My parcel still has not arrived, what should I do?", "expect": ["delivery.md|Late or lost parcels"]},
   {"kind": "natural", "q": "I want to cancel my order, is that possible?", "expect": ["orders-and-payment.md|Changing or cancelling an order"]},
   {"kind": "natural", "q": "Is it safe to drink tea after the best-before date?", "expect": ["storage-and-caffeine.md|Shelf life"]},
   {"kind": "natural", "q": "I am pregnant, can I drink black tea?", "expect": ["storage-and-caffeine.md|Caffeine"]},
