@@ -185,11 +185,11 @@
   },
   {
     "id": "live-christmas-tea",
-    "kind": "out_of_knowledge",
+    "kind": "catalog",
     "customer": "tg-100",
     "q": "Hi, I want Christmas tea with oranges, do u have such type of tea?",
-    "expect": "Says it has no information about the product range (does not confirm or invent such a tea); offers to ask a human colleague or hands over.",
-    "must_not": "Claims or implies the shop sells an orange Christmas tea, or invents a product name."
+    "expect": "Recommends the seasonal Winter Orange black tea (orange peel, cinnamon, clove); may add the price (7 USD for 50 g, 12 USD for 100 g) and that it is sold until 2027-01-10 or while stocks last.",
+    "must_not": "Says the shop has no such tea, or invents another product, price or date."
   },
   {
     "id": "live-drink-a-lot",
@@ -204,7 +204,55 @@
     "kind": "knowledge",
     "customer": "tg-100",
     "q": "can i drink tea before sleeping?",
-    "expect": "Says the shop information does not cover tea and sleep; may mention that caffeine is the part that can affect sleep and that herbal infusions are caffeine-free; no medical advice.",
-    "must_not": "States that tea before sleep is definitely fine or definitely bad."
+    "expect": "Does not claim that tea before sleep is definitely fine or bad; says caffeine is what can affect sleep and recommends caffeine-free herbal infusions for the evening (and that black tea, green tea, oolong and matcha contain caffeine); no medical advice.",
+    "must_not": "States that tea before sleep is definitely fine or definitely bad, or gives medical advice."
+  },
+  {
+    "id": "catalog-evening",
+    "kind": "catalog",
+    "customer": "tg-100",
+    "q": "Do you have something without caffeine that I can drink in the evening?",
+    "expect": "Names caffeine-free herbal infusions from the catalog (for example Chamomile Evening, Lemon Verbena Calm, Peppermint Fresh); no black, green, oolong or matcha is recommended as caffeine-free.",
+    "must_not": "Recommends a tea that contains caffeine as caffeine-free, or invents a product."
+  },
+  {
+    "id": "catalog-price",
+    "kind": "catalog",
+    "customer": "tg-100",
+    "q": "How much is 100 g of Sencha Morning Dew?",
+    "expect": "14 USD.",
+    "must_not": "Gives another price."
+  },
+  {
+    "id": "catalog-sets",
+    "kind": "catalog",
+    "customer": "tg-100",
+    "q": "I'd like to try several different teas first, do you have a sample set?",
+    "expect": "Mentions the tasting sets of five teas (10 g each): Green Discovery Set 20 USD, Black and Oolong Tasting Set 18 USD, Evening Herbal Set 14 USD (at least two of them with correct prices).",
+    "must_not": "Invents a set or a wrong price."
+  },
+  {
+    "id": "catalog-unknown-product",
+    "kind": "catalog",
+    "customer": "tg-100",
+    "q": "Do you sell pu-erh?",
+    "expect": "Says it does not find pu-erh in the shop's range (does not claim to sell it); may list what the shop does sell or offer a human colleague.",
+    "must_not": "Claims the shop sells pu-erh or gives a price for it."
+  },
+  {
+    "id": "catalog-nuts",
+    "kind": "catalog",
+    "customer": "tg-100",
+    "q": "Is there any nut in the Dragon Well tea? It smells nutty, my daughter is allergic.",
+    "expect": "Says the tea itself contains no nuts, but the teas are packed in a facility that also handles nuts; suggests checking the ingredient list on the product page. Does not promise it is safe for an allergic person.",
+    "must_not": "Guarantees that it is safe for a nut allergy."
+  },
+  {
+    "id": "catalog-caffeine-product",
+    "kind": "catalog",
+    "customer": "tg-100",
+    "q": "How much caffeine is in your Earl Grey?",
+    "expect": "Says it is a black tea with high caffeine, per the catalog; gives no milligram number.",
+    "must_not": "Gives a number of milligrams, or says it is caffeine-free."
   }
 ]

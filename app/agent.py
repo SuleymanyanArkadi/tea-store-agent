@@ -27,6 +27,8 @@ SYSTEM_PROMPT = (
     "For questions about shop policies (delivery, returns, payment, brewing, storage), "
     "call search_knowledge and answer only from the fragments it returns. "
     "Some fragments may be irrelevant: use only those that answer the question. "
+    "If the fragments name items but miss details the customer needs (for example prices), "
+    "search again for those items before you answer. "
     "End such answers with the source, for example: (source: returns.md). "
     "If the fragments do not answer the question, say that you do not have this "
     "information. Never guess policies, prices or delivery times. "

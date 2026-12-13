@@ -25,5 +25,11 @@
 
   {"kind": "none", "q": "What is the best tea for a hangover?", "expect": []},
   {"kind": "none", "q": "Do you sell coffee machines?", "expect": []},
-  {"kind": "none", "q": "Who is the owner of the shop?", "expect": []}
+  {"kind": "none", "q": "Who is the owner of the shop?", "expect": []},
+  {"kind": "catalog", "q": "Do you have Christmas tea with oranges?", "expect": ["catalog-black-and-oolong.md|Winter Orange"]},
+  {"kind": "catalog", "q": "What herbal teas without caffeine do you have for the evening?", "expect": ["catalog-herbal.md|Herbal infusions at a glance", "catalog-overview.md|Caffeine-free teas"]},
+  {"kind": "catalog", "q": "How much is Sencha Morning Dew?", "expect": ["catalog-green.md|Sencha Morning Dew"]},
+  {"kind": "catalog", "q": "Is there a sample set to try several teas?", "expect": ["catalog-matcha-and-sets.md|Tasting sets"]},
+  {"kind": "catalog", "q": "Is your Dragon Well tea nutty, does it contain nuts?", "expect": ["catalog-green.md|Dragon Well"]},
+  {"kind": "catalog", "q": "Which green teas do you sell?", "expect": ["catalog-green.md|Green teas at a glance", "catalog-overview.md|What we sell"]}
 ]
