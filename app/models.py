@@ -31,6 +31,15 @@ class Message(Base):
     __table_args__ = (Index("ix_messages_conversation", "customer_id", "conversation_id", "id"),)
 
 
+class CustomerState(Base):
+    """Which conversation is the customer's current one (one row per customer)."""
+
+    __tablename__ = "customer_state"
+    customer_id: Mapped[str] = mapped_column(primary_key=True)
+    active_conversation_id: Mapped[str]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class KnowledgeChunk(Base):
     __tablename__ = "knowledge_chunks"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

@@ -1,42 +1,23 @@
-"""Telegram bot: a thin client of our API. Run (API must be running):
+"""Telegram bot: a thin client of our API. Run (the API must be running):
     uv run python -m app.bot
 
 The bot does not call the agent directly: it sends every message to POST /chat, like any
-other channel. The API keeps history, locks and checks; the bot only adds WHO is writing.
+other channel. The API keeps history, locks and checks; the bot only says WHO is writing
+(customer_id = tg-<Telegram user id>, which Telegram vouches for).
 
-TODO 1  conversation_id(message) -> str
-        Decide when a conversation starts anew. Options:
-          f"tg-{message.chat.id}"                    one endless conversation per chat
-          f"tg-{message.chat.id}-{date.today()}"     a new conversation every day
-        Think: history is sent to the model on every turn (cost), and a customer who
-        comes back next week with a new order does not need last week's talk.
-
-TODO 2  async def ask_agent(http, customer_id, conversation_id, text) -> str
-        POST {settings.api_url}/chat with header X-API-Key = settings.api_key and JSON
-        {"conversation_id": ..., "customer_id": ..., "message": ...}; return the "answer".
-        Errors must become a friendly sentence for the customer, never a traceback:
-          409                     -> "I'm still answering your previous message, please send it again."
-          httpx.TimeoutException  -> "Sorry, this is taking too long. Please try again."
-          any other error         -> "Sorry, something went wrong. Please try again later."
-          (also log it: logger.exception(...) or logger.error(...), the customer must not see details)
-        Hints: response.status_code, response.raise_for_status(), response.json()["answer"],
-               except httpx.HTTPError catches both HTTP status errors and network errors.
-
-TODO 3  on_text: show "typing..." (see lessons/lesson11_hello_bot.py), call ask_agent with
-        customer_id = f"tg-{message.from_user.id}", answer with the text.
-        Note: "typing..." disappears after ~5 seconds; for now one call is enough.
+Customer commands: /new starts a new conversation, /chats lists them and switches.
+Operator commands (only the operator chat): /reply <id> <text>, /close <id>.
 """
 
 import asyncio
 import logging
-from datetime import date
 
 import httpx
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ChatAction
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.config import settings
 
@@ -45,15 +26,12 @@ dp = Dispatcher()
 
 GREETING = (
     "Hi! I'm the Leaf & Cup assistant. Ask me about delivery, returns, brewing, "
-    "or your order (send its number, for example T-1002)."
+    "or your order (send its number, for example T-1002).\n\n"
+    "/new starts a new conversation, /chats shows your conversations."
 )
 
 
-def conversation_id(message: Message) -> str:
-    return f"tg-{message.chat.id}-{date.today()}"
-
-
-async def ask_agent(http: httpx.AsyncClient, customer_id: str, conv_id: str, text: str) -> str:
+async def ask_agent(http: httpx.AsyncClient, customer_id: str, text: str) -> str:
     if len(text) > 2000:
         return "Your message is too long, please shorten it to 2000 characters"
 
@@ -61,7 +39,8 @@ async def ask_agent(http: httpx.AsyncClient, customer_id: str, conv_id: str, tex
         response = await http.post(
             f"{settings.api_url}/chat",
             headers={"X-API-Key": settings.api_key},
-            json={"customer_id": customer_id, "conversation_id": conv_id, "message": text},
+            # No conversation_id: the API uses the customer's active conversation.
+            json={"customer_id": customer_id, "message": text},
         )
         if response.status_code == 409:
             return "I'm still answering your previous message, please send it again."
@@ -195,15 +174,91 @@ async def on_close(message: Message, http: httpx.AsyncClient) -> None:
     await message.answer(f"Handoff #{handoff_id} is closed.")
 
 
+API_KEY_HEADER = "X-API-Key"
+
+
+@dp.message(Command("new"))
+async def on_new(message: Message, http: httpx.AsyncClient) -> None:
+    """Start a fresh conversation: the agent will not see the old messages."""
+    customer_id = f"tg-{message.from_user.id}"
+    try:
+        response = await http.post(
+            f"{settings.api_url}/conversations",
+            headers={API_KEY_HEADER: settings.api_key},
+            json={"customer_id": customer_id},
+        )
+        response.raise_for_status()
+    except httpx.HTTPError:
+        logger.exception("could not start a conversation")
+        await message.answer("Sorry, something went wrong. Please try again later.")
+        return
+    await message.answer(
+        "Started a new conversation. Your old ones are kept: /chats lets you go back to them."
+    )
+
+
+def chats_keyboard(data: dict) -> InlineKeyboardMarkup:
+    """One button per conversation; the active one is marked. Button data: 'switch:<id>'."""
+    rows = []
+    for item in data["items"]:
+        mark = "✅ " if item["id"] == data["active"] else ""
+        button = InlineKeyboardButton(
+            text=f"{mark}{item['title']}", callback_data=f"switch:{item['id']}"
+        )
+        rows.append([button])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@dp.message(Command("chats"))
+async def on_chats(message: Message, http: httpx.AsyncClient) -> None:
+    customer_id = f"tg-{message.from_user.id}"
+    try:
+        response = await http.get(
+            f"{settings.api_url}/conversations",
+            headers={API_KEY_HEADER: settings.api_key},
+            params={"customer_id": customer_id},
+        )
+        response.raise_for_status()
+        data = response.json()
+    except httpx.HTTPError:
+        logger.exception("could not list conversations")
+        await message.answer("Sorry, something went wrong. Please try again later.")
+        return
+    await message.answer(
+        "Your conversations (tap one to continue it):", reply_markup=chats_keyboard(data)
+    )
+
+
+@dp.callback_query(F.data.startswith("switch:"))
+async def on_switch(query: CallbackQuery, http: httpx.AsyncClient) -> None:
+    # The customer comes from Telegram, never from the button: a forged button for somebody
+    # else's conversation is refused by the API (404).
+    customer_id = f"tg-{query.from_user.id}"
+    conversation_id = query.data.removeprefix("switch:")
+    try:
+        response = await http.put(
+            f"{settings.api_url}/conversations/active",
+            headers={API_KEY_HEADER: settings.api_key},
+            json={"customer_id": customer_id, "conversation_id": conversation_id},
+        )
+        if response.status_code == 404:
+            await query.answer("This conversation was not found.", show_alert=True)
+            return
+        response.raise_for_status()
+    except httpx.HTTPError:
+        logger.exception("could not switch the conversation")
+        await query.answer("Sorry, something went wrong.", show_alert=True)
+        return
+    await query.answer("Switched. Write your next message.")  # the small toast in Telegram
+
+
 @dp.message(F.text)
 async def on_text(message: Message, http: httpx.AsyncClient) -> None:
     logger.info(f"from_user.id={message.from_user.id}  chat.id={message.chat.id}")
     await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)  # "typing..."
 
     customer_id = f"tg-{message.from_user.id}"
-    answer = await ask_agent(
-        http, customer_id=customer_id, conv_id=conversation_id(message), text=message.text
-    )
+    answer = await ask_agent(http, customer_id, message.text)
 
     await message.answer(answer)
 

@@ -15,13 +15,23 @@ class OrderOut(BaseModel):
 
 
 class ChatIn(BaseModel):
-    conversation_id: str
+    # Optional: without it the customer's active conversation is used (see app/conversations.py)
+    conversation_id: str | None = None
     customer_id: str = Field(min_length=1)
     message: str = Field(min_length=1, max_length=2000)
 
 
 class ChatOut(BaseModel):
     answer: str
+
+
+class NewConversationIn(BaseModel):
+    customer_id: str = Field(min_length=1)
+
+
+class SwitchConversationIn(BaseModel):
+    customer_id: str = Field(min_length=1)
+    conversation_id: str = Field(min_length=1)
 
 
 class ReplyIn(BaseModel):

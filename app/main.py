@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import RequestContext, answer
 from app.config import settings
+from app.conversations import get_active, list_conversations, start_new, switch_to
 from app.db import SessionLocal
 from app.history import (
     ConversationChanged,
@@ -29,7 +30,15 @@ from app.handoffs import (
 from app.jobs import enqueue
 from app.models import Handoff, Job
 from app.orders import get_order
-from app.schemas import ChatIn, ChatOut, DocumentIn, OrderOut, ReplyIn
+from app.schemas import (
+    ChatIn,
+    ChatOut,
+    DocumentIn,
+    NewConversationIn,
+    OrderOut,
+    ReplyIn,
+    SwitchConversationIn,
+)
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 app = FastAPI(title="Tea store agent")
@@ -75,6 +84,10 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
         limit = settings.daily_message_limit
         if limit and await count_user_messages_today(session, chat_in.customer_id) >= limit:
             raise HTTPException(429, "Daily message limit reached")
+        # The channel may name the conversation; otherwise it is the customer's active one.
+        conversation_id = chat_in.conversation_id or await get_active(
+            session, chat_in.customer_id
+        )
         # Human mode: while a handoff is open, the agent stays silent and a person answers.
         handoff = await get_open_handoff(session, chat_in.customer_id)
         if handoff and is_expired(handoff, settings.human_mode_hours):
@@ -82,14 +95,14 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
             handoff = None
         if handoff:
             await forward_customer_message(
-                session, handoff, chat_in.conversation_id, chat_in.message
+                session, handoff, conversation_id, chat_in.message
             )
             return ChatOut(answer=HUMAN_MODE_ANSWER)
-        history = await load_history(session, chat_in.customer_id, chat_in.conversation_id)
+        history = await load_history(session, chat_in.customer_id, conversation_id)
     before = len(history)
 
     history.append({"role": "user", "content": chat_in.message})
-    ctx = RequestContext(customer_id=chat_in.customer_id, conversation_id=chat_in.conversation_id)
+    ctx = RequestContext(customer_id=chat_in.customer_id, conversation_id=conversation_id)
     response = await answer(client, ctx, history)
 
     try:
@@ -97,7 +110,7 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
             await save_messages(
                 session,
                 chat_in.customer_id,
-                chat_in.conversation_id,
+                conversation_id,
                 history[before:],
                 expected_count=before,
             )
@@ -174,3 +187,27 @@ async def reply_handoff_endpoint(
     if handoff is None:
         raise HTTPException(404, "Handoff not found")
     return _handoff_out(handoff)
+
+
+@app.get("/conversations", dependencies=[Depends(require_api_key)])
+async def list_conversations_endpoint(
+    customer_id: str, session: AsyncSession = Depends(get_session)
+) -> dict:
+    return await list_conversations(session, customer_id)
+
+
+@app.post("/conversations", status_code=201, dependencies=[Depends(require_api_key)])
+async def new_conversation_endpoint(
+    body: NewConversationIn, session: AsyncSession = Depends(get_session)
+) -> dict:
+    return {"id": await start_new(session, body.customer_id)}
+
+
+@app.put("/conversations/active", dependencies=[Depends(require_api_key)])
+async def switch_conversation_endpoint(
+    body: SwitchConversationIn, session: AsyncSession = Depends(get_session)
+) -> dict:
+    # Only the customer's own conversations: the same check protects every other channel too.
+    if not await switch_to(session, body.customer_id, body.conversation_id):
+        raise HTTPException(404, "Conversation not found")
+    return {"id": body.conversation_id}
