@@ -70,3 +70,8 @@ def test_too_long_message_never_reaches_the_api():
         raise AssertionError("the API must not be called")
 
     assert "too long" in run_with(handler, "tg-1", "c", "x" * 2001)
+
+
+def test_429_tells_the_customer_to_come_back_tomorrow():
+    answer = run_with(lambda r: httpx.Response(429), "tg-1", "c", "hi")
+    assert "tomorrow" in answer

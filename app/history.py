@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from sqlalchemy import func, select, text
 
 from app.models import Message
@@ -19,6 +21,22 @@ async def load_history(session, customer_id, conversation_id) -> list[dict]:
         history.append({"role": m.role, "content": m.content})
 
     return history
+
+
+async def count_user_messages_today(session, customer_id: str) -> int:
+    """How many messages the customer typed since 00:00 UTC (tool results are not counted)."""
+    start_of_day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    result = await session.execute(
+        select(func.count())
+        .select_from(Message)
+        .where(
+            Message.customer_id == customer_id,
+            Message.role == "user",
+            func.jsonb_typeof(Message.content) == "string",  # a typed text, not a tool result
+            Message.created_at >= start_of_day,
+        )
+    )
+    return result.scalar_one()
 
 
 async def save_messages(

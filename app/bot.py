@@ -64,6 +64,8 @@ async def ask_agent(http: httpx.AsyncClient, customer_id: str, conv_id: str, tex
         )
         if response.status_code == 409:
             return "I'm still answering your previous message, please send it again."
+        if response.status_code == 429:
+            return "You have reached today's message limit. Please come back tomorrow."
 
         response.raise_for_status()
         return response.json()["answer"]

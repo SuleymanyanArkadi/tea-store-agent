@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import RequestContext, answer
 from app.config import settings
 from app.db import SessionLocal
-from app.history import ConversationChanged, load_history, save_messages
+from app.history import (
+    ConversationChanged,
+    count_user_messages_today,
+    load_history,
+    save_messages,
+)
 from app.jobs import enqueue
 from app.models import Job
 from app.orders import get_order
@@ -56,6 +61,10 @@ async def get_order_endpoint(
 @app.post("/chat", dependencies=[Depends(require_api_key)])
 async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
     async with SessionLocal() as session:
+        # Checked before the model is called: a refused request costs nothing.
+        limit = settings.daily_message_limit
+        if limit and await count_user_messages_today(session, chat_in.customer_id) >= limit:
+            raise HTTPException(429, "Daily message limit reached")
         history = await load_history(session, chat_in.customer_id, chat_in.conversation_id)
     before = len(history)
 
