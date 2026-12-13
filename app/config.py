@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     api_key: str = ""  # the key CLIENTS of our API must send in the X-API-Key header
     admin_key: str = ""  # the key for managing documents and jobs (NOT the one the bot uses)
     database_url: str = "postgresql+asyncpg://tea:tea_dev@127.0.0.1:5432/tea"
+    human_mode_hours: int = 24  # an open handoff silences the agent this long, then it expires
     daily_message_limit: int = 30  # messages per customer per UTC day; 0 means no limit
     telegram_bot_token: str = ""  # from @BotFather
     operator_chat_id: int = 0  # the Telegram chat where handoffs are sent

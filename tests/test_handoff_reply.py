@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import SessionLocal, engine
 from app.handoffs import create_handoff
 from app.main import app
-from app.models import Handoff, Job
+from app.models import Handoff, Job, Message
 
 ADMIN = {"X-Admin-Key": "test-admin"}
 OPERATOR = 777
@@ -41,13 +41,14 @@ def setup(monkeypatch):
             return (await s.execute(text("SELECT count(*) FROM handoffs"))).scalar_one()
 
     if run(counts()) != 0:
-        pytest.skip("handoffs table is not empty")
+        pytest.skip("handoffs table is not empty")  # also messages: see the cleanup below
     yield
 
     async def clean():
         async with SessionLocal() as s:
             await s.execute(delete(Job))
             await s.execute(delete(Handoff))
+            await s.execute(delete(Message))
             await s.commit()
 
     run(clean())
@@ -160,24 +161,36 @@ def _call_handler(message):
     async def go():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
-            await bot.on_reply(message, http)
+            handler = bot.on_close if message.text.startswith("/close") else bot.on_reply
+            await handler(message, http)
 
     run(go())
 
 
-def test_operator_reply_reaches_the_customer_and_closes_the_handoff():
+async def _status(hid: int) -> str:
+    async with SessionLocal() as s:
+        return (await s.execute(text(f"SELECT status FROM handoffs WHERE id={hid}"))).scalar_one()
+
+
+async def _messages(customer: str) -> list[tuple[str, object]]:
+    async with SessionLocal() as s:
+        rows = await s.execute(
+            text("SELECT role, content FROM messages WHERE customer_id=:c ORDER BY id"),
+            {"c": customer},
+        )
+        return [(r.role, r.content) for r in rows]
+
+
+def test_operator_reply_reaches_the_customer_and_the_handoff_stays_open():
     hid = run(_make("tg-555"))
     message = _message(f"/reply {hid} Your tea is on its way")
     _call_handler(message)
     message.bot.send_message.assert_awaited_once()
     chat, sent = message.bot.send_message.await_args.args
     assert chat == 555 and "Your tea is on its way" in sent
-
-    async def status():
-        async with SessionLocal() as s:
-            return (await s.execute(text(f"SELECT status FROM handoffs WHERE id={hid}"))).scalar_one()
-
-    assert run(status()) == "resolved"
+    assert run(_status(hid)) == "open"  # a conversation, not one answer
+    # what the human wrote is kept, so the agent knows it later
+    assert run(_messages("tg-555")) == [("assistant", "[Support team] Your tea is on its way")]
 
 
 def test_a_stranger_gets_silence_and_nothing_is_sent():
@@ -188,14 +201,40 @@ def test_a_stranger_gets_silence_and_nothing_is_sent():
     message.answer.assert_not_awaited()  # not even "usage": no hint that the command exists
 
 
-def test_second_reply_to_the_same_handoff_is_refused():
+def test_the_operator_can_reply_many_times_until_the_handoff_is_closed():
     hid = run(_make())
-    first = _message(f"/reply {hid} one")
-    _call_handler(first)
-    second = _message(f"/reply {hid} two")
-    _call_handler(second)
-    second.bot.send_message.assert_not_awaited()
-    assert "already answered" in second.answer.await_args.args[0]
+    for text_ in ("one", "two"):
+        message = _message(f"/reply {hid} {text_}")
+        _call_handler(message)
+        message.bot.send_message.assert_awaited_once()
+
+    closing = _message(f"/close {hid}")
+    _call_handler(closing)
+    assert run(_status(hid)) == "resolved"
+    closing.bot.send_message.assert_awaited_once()  # the customer is told the agent is back
+
+    late = _message(f"/reply {hid} three")
+    _call_handler(late)
+    late.bot.send_message.assert_not_awaited()
+    assert "already answered" in late.answer.await_args.args[0]
+
+
+def test_close_is_for_the_operator_only_and_checks_its_input():
+    hid = run(_make())
+    stranger = _message(f"/close {hid}", user_id=12345)
+    _call_handler(stranger)
+    stranger.answer.assert_not_awaited()
+    assert run(_status(hid)) == "open"
+
+    for bad, expected in (("/close", "Usage"), ("/close abc", "Usage"), ("/close 999999", "not found")):
+        message = _message(bad)
+        _call_handler(message)
+        assert expected in message.answer.await_args.args[0]
+
+    _call_handler(_message(f"/close {hid}"))
+    again = _message(f"/close {hid}")
+    _call_handler(again)
+    assert "already closed" in again.answer.await_args.args[0]
 
 
 def test_failed_delivery_keeps_the_handoff_open():

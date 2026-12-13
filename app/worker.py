@@ -45,7 +45,9 @@ async def handle_notify_operator(payload) -> None:
             return
 
         text = (
-            f"New handoff #{handoff.id}\nCustomer: {handoff.customer_id}\nReason: {handoff.reason}"
+            f"New handoff #{handoff.id}\nCustomer: {handoff.customer_id}\n"
+            f"Reason: {handoff.reason}\n\n"
+            f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
         )
 
         await send_to_operator(text)
@@ -53,6 +55,21 @@ async def handle_notify_operator(payload) -> None:
         # Mark AFTER sending: a crash in between gives a duplicate, never a lost message.
         handoff.notified_at = func.now()
         await session.commit()
+
+
+async def handle_forward_to_operator(payload: dict) -> None:
+    """Human mode: show the operator what the customer wrote. May repeat after a crash;
+    a duplicate line in the operator chat is harmless, a lost message is not."""
+    if "handoff_id" not in payload or "text" not in payload:
+        raise ValueError("forward_to_operator: payload needs handoff_id and text")
+    async with SessionLocal() as session:
+        handoff = await session.get(Handoff, payload["handoff_id"])
+    if handoff is None:
+        raise ValueError(f"forward_to_operator: handoff {payload['handoff_id']} not found")
+    await send_to_operator(
+        f"Handoff #{handoff.id}, customer {handoff.customer_id} writes:\n{payload['text']}\n\n"
+        f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
+    )
 
 
 async def handle_ingest_document(payload):
@@ -68,6 +85,7 @@ HANDLERS: dict[str, Callable] = {
     "echo": handle_echo,
     "notify_operator": handle_notify_operator,
     "ingest_document": handle_ingest_document,
+    "forward_to_operator": handle_forward_to_operator,
 }
 POLL_SECONDS = 1
 REQUEUE_EVERY = 30  # secs

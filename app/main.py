@@ -18,14 +18,23 @@ from app.history import (
     load_history,
     save_messages,
 )
-from app.handoffs import HandoffNotOpen, resolve_handoff
+from app.handoffs import (
+    HandoffNotOpen,
+    add_operator_reply,
+    forward_customer_message,
+    get_open_handoff,
+    is_expired,
+    resolve_handoff,
+)
 from app.jobs import enqueue
 from app.models import Handoff, Job
 from app.orders import get_order
-from app.schemas import ChatIn, ChatOut, DocumentIn, OrderOut
+from app.schemas import ChatIn, ChatOut, DocumentIn, OrderOut, ReplyIn
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 app = FastAPI(title="Tea store agent")
+
+HUMAN_MODE_ANSWER = "Your message was passed to our support team. They will reply here."
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
@@ -66,6 +75,16 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
         limit = settings.daily_message_limit
         if limit and await count_user_messages_today(session, chat_in.customer_id) >= limit:
             raise HTTPException(429, "Daily message limit reached")
+        # Human mode: while a handoff is open, the agent stays silent and a person answers.
+        handoff = await get_open_handoff(session, chat_in.customer_id)
+        if handoff and is_expired(handoff, settings.human_mode_hours):
+            await resolve_handoff(session, handoff.id, "expired")
+            handoff = None
+        if handoff:
+            await forward_customer_message(
+                session, handoff, chat_in.conversation_id, chat_in.message
+            )
+            return ChatOut(answer=HUMAN_MODE_ANSWER)
         history = await load_history(session, chat_in.customer_id, chat_in.conversation_id)
     before = len(history)
 
@@ -138,6 +157,20 @@ async def resolve_handoff_endpoint(
         handoff = await resolve_handoff(session, handoff_id)
     except HandoffNotOpen:
         raise HTTPException(409, "Handoff is already resolved")
+    if handoff is None:
+        raise HTTPException(404, "Handoff not found")
+    return _handoff_out(handoff)
+
+
+@app.post("/handoffs/{handoff_id}/reply", dependencies=[Depends(require_admin_key)])
+async def reply_handoff_endpoint(
+    handoff_id: int, body: ReplyIn, session: AsyncSession = Depends(get_session)
+) -> dict:
+    """Record what the operator wrote (the bot has already delivered it). Does not close."""
+    try:
+        handoff = await add_operator_reply(session, handoff_id, body.text)
+    except HandoffNotOpen:
+        raise HTTPException(409, "Handoff is already closed")
     if handoff is None:
         raise HTTPException(404, "Handoff not found")
     return _handoff_out(handoff)

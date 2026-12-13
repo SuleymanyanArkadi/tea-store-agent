@@ -138,19 +138,61 @@ async def on_reply(message: Message, http: httpx.AsyncClient) -> None:
         )
         return
 
-    # Closed only AFTER delivery: a failed send leaves the handoff open for another try.
+    # Recorded only AFTER delivery, so the agent later knows what the customer was told.
+    # The handoff stays open: the customer may answer, and then the operator continues.
     try:
         response = await http.post(
-            f"{settings.api_url}/handoffs/{handoff_id}/resolve", headers=admin
+            f"{settings.api_url}/handoffs/{handoff_id}/reply",
+            headers=admin,
+            json={"text": reply_text},
         )
         response.raise_for_status()
     except httpx.HTTPError:
-        logger.exception("could not resolve handoff %s", handoff_id)
-        await message.answer(
-            f"Sent, but handoff #{handoff_id} could not be closed. Do not send it again."
-        )
+        logger.exception("could not record the reply of handoff %s", handoff_id)
+        await message.answer("Sent, but I could not save it in the history. Do not send it again.")
         return
-    await message.answer(f"Sent to the customer. Handoff #{handoff_id} is closed.")
+    await message.answer(f"Sent. Handoff #{handoff_id} stays open: /close {handoff_id} when done.")
+
+
+@dp.message(Command("close"))
+async def on_close(message: Message, http: httpx.AsyncClient) -> None:
+    """The operator ends the human conversation: /close <handoff id>. The agent is back."""
+    if message.from_user is None or message.from_user.id != settings.operator_chat_id:
+        return
+
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Usage: /close <handoff id>")
+        return
+    handoff_id = int(parts[1])
+
+    try:
+        response = await http.post(
+            f"{settings.api_url}/handoffs/{handoff_id}/resolve",
+            headers={"X-Admin-Key": settings.admin_key},
+        )
+    except httpx.HTTPError:
+        logger.exception("could not close handoff %s", handoff_id)
+        await message.answer("The API is not answering, nothing was closed.")
+        return
+    if response.status_code == 404:
+        await message.answer(f"Handoff #{handoff_id} not found.")
+        return
+    if response.status_code == 409:
+        await message.answer(f"Handoff #{handoff_id} is already closed.")
+        return
+    response.raise_for_status()
+
+    customer_id = response.json()["customer_id"]
+    if customer_id.startswith("tg-"):
+        try:
+            await message.bot.send_message(
+                int(customer_id.removeprefix("tg-")),
+                "Our support conversation is closed. I'm the assistant again, ask me anything.",
+            )
+        except TelegramAPIError:
+            logger.exception("could not tell the customer of handoff %s", handoff_id)
+    await message.answer(f"Handoff #{handoff_id} is closed.")
 
 
 @dp.message(F.text)
