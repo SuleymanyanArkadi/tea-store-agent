@@ -18,8 +18,9 @@ from app.history import (
     load_history,
     save_messages,
 )
+from app.handoffs import HandoffNotOpen, resolve_handoff
 from app.jobs import enqueue
-from app.models import Job
+from app.models import Handoff, Job
 from app.orders import get_order
 from app.schemas import ChatIn, ChatOut, DocumentIn, OrderOut
 
@@ -107,3 +108,36 @@ async def get_job_endpoint(job_id: int, session: AsyncSession = Depends(get_sess
         raise HTTPException(status_code=404, detail="Job not found")
 
     return {"status": job.status, "attempts": job.attempts, "last_error": job.last_error}
+
+
+def _handoff_out(handoff: Handoff) -> dict:
+    return {
+        "id": handoff.id,
+        "customer_id": handoff.customer_id,
+        "conversation_id": handoff.conversation_id,
+        "reason": handoff.reason,
+        "status": handoff.status,
+    }
+
+
+@app.get("/handoffs/{handoff_id}", dependencies=[Depends(require_admin_key)])
+async def get_handoff_endpoint(
+    handoff_id: int, session: AsyncSession = Depends(get_session)
+) -> dict:
+    handoff = await session.get(Handoff, handoff_id)
+    if handoff is None:
+        raise HTTPException(404, "Handoff not found")
+    return _handoff_out(handoff)
+
+
+@app.post("/handoffs/{handoff_id}/resolve", dependencies=[Depends(require_admin_key)])
+async def resolve_handoff_endpoint(
+    handoff_id: int, session: AsyncSession = Depends(get_session)
+) -> dict:
+    try:
+        handoff = await resolve_handoff(session, handoff_id)
+    except HandoffNotOpen:
+        raise HTTPException(409, "Handoff is already resolved")
+    if handoff is None:
+        raise HTTPException(404, "Handoff not found")
+    return _handoff_out(handoff)

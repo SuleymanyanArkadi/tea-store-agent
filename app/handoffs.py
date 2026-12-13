@@ -1,3 +1,4 @@
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,3 +25,27 @@ async def create_handoff(
         return {"status": "already_handed_over"}
     await session.refresh(handoff)
     return {"status": "handed_over"}
+
+
+class HandoffNotOpen(Exception):
+    """The handoff was already answered."""
+
+
+async def resolve_handoff(session: AsyncSession, handoff_id: int) -> Handoff | None:
+    """Close an open handoff so the customer can be handed over again later.
+
+    Returns None if there is no such handoff. Raises HandoffNotOpen if it is already closed.
+    FOR UPDATE: two operators answering at the same moment cannot both succeed.
+    """
+    result = await session.execute(
+        select(Handoff).where(Handoff.id == handoff_id).with_for_update()
+    )
+    handoff = result.scalar_one_or_none()
+    if handoff is None:
+        return None
+    if handoff.status != "open":
+        await session.rollback()
+        raise HandoffNotOpen(handoff_id)
+    handoff.status = "resolved"
+    await session.commit()
+    return handoff

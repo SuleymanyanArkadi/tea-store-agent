@@ -34,7 +34,8 @@ from datetime import date
 import httpx
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ChatAction
-from aiogram.filters import CommandStart
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 
 from app.config import settings
@@ -80,6 +81,76 @@ async def ask_agent(http: httpx.AsyncClient, customer_id: str, conv_id: str, tex
 @dp.message(CommandStart())
 async def on_start(message: Message) -> None:
     await message.answer(GREETING)
+
+
+def parse_reply(text: str) -> tuple[int, str] | None:
+    """'/reply 82 Hello' -> (82, 'Hello'); None if the command is malformed."""
+    parts = text.split(maxsplit=2)
+    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].strip():
+        return None
+    return int(parts[1]), parts[2].strip()
+
+
+@dp.message(Command("reply"))
+async def on_reply(message: Message, http: httpx.AsyncClient) -> None:
+    """The operator answers a handed-over customer: /reply <handoff id> <text>."""
+    # Only the operator. Anyone else gets silence: no hint that this command exists.
+    if message.from_user is None or message.from_user.id != settings.operator_chat_id:
+        return
+
+    parsed = parse_reply(message.text or "")
+    if parsed is None:
+        await message.answer("Usage: /reply <handoff id> <text>")
+        return
+    handoff_id, reply_text = parsed
+
+    admin = {"X-Admin-Key": settings.admin_key}
+    try:
+        response = await http.get(f"{settings.api_url}/handoffs/{handoff_id}", headers=admin)
+        if response.status_code == 404:
+            await message.answer(f"Handoff #{handoff_id} not found.")
+            return
+        response.raise_for_status()
+        handoff = response.json()
+    except httpx.HTTPError:
+        logger.exception("could not load handoff %s", handoff_id)
+        await message.answer("The API is not answering, nothing was sent.")
+        return
+
+    if handoff["status"] != "open":
+        await message.answer(f"Handoff #{handoff_id} is already answered, nothing was sent.")
+        return
+    if not handoff["customer_id"].startswith("tg-"):
+        await message.answer("This customer is not from Telegram, I cannot write to them.")
+        return
+
+    # A private chat id equals the user id, so tg-<id> is also the chat to write to.
+    customer_chat = int(handoff["customer_id"].removeprefix("tg-"))
+    try:
+        await message.bot.send_message(
+            customer_chat, f"Message from our support team:\n\n{reply_text}"
+        )
+    except TelegramAPIError:
+        logger.exception("could not send the reply of handoff %s", handoff_id)
+        await message.answer(
+            "Telegram refused to deliver the message (the customer may have blocked the bot). "
+            "The handoff stays open."
+        )
+        return
+
+    # Closed only AFTER delivery: a failed send leaves the handoff open for another try.
+    try:
+        response = await http.post(
+            f"{settings.api_url}/handoffs/{handoff_id}/resolve", headers=admin
+        )
+        response.raise_for_status()
+    except httpx.HTTPError:
+        logger.exception("could not resolve handoff %s", handoff_id)
+        await message.answer(
+            f"Sent, but handoff #{handoff_id} could not be closed. Do not send it again."
+        )
+        return
+    await message.answer(f"Sent to the customer. Handoff #{handoff_id} is closed.")
 
 
 @dp.message(F.text)
