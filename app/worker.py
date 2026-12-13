@@ -3,8 +3,10 @@ import logging
 import time
 from collections.abc import Callable
 
+from aiogram import Bot
 from sqlalchemy import func
 
+from app.config import settings
 from app.db import SessionLocal
 from app.jobs import claim_next, mark_done, mark_failed, requeue_stuck
 from app.knowledge import ingest_document
@@ -17,6 +19,15 @@ async def handle_echo(payload: dict) -> None:
     if payload.get("fail"):
         raise RuntimeError("asked to fail")
     logger.info("Echo: %s", payload.get("message"))
+
+
+async def send_to_operator(text: str) -> None:
+    """Send a plain-text Telegram message to the operator chat."""
+    if not settings.telegram_bot_token or settings.operator_chat_id == 0:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN or OPERATOR_CHAT_ID is not set in .env")
+
+    async with Bot(settings.telegram_bot_token) as bot:
+        await bot.send_message(settings.operator_chat_id, text)
 
 
 async def handle_notify_operator(payload) -> None:
@@ -33,13 +44,11 @@ async def handle_notify_operator(payload) -> None:
             logger.info("handoff %s was already notified, skipping", handoff.id)
             return
 
-        # Placeholder: a real message to the operator (Telegram) replaces this log line.
-        logger.info(
-            "NOTIFY OPERATOR: handoff %s, customer %s, reason %s",
-            handoff.id,
-            handoff.customer_id,
-            handoff.reason,
+        text = (
+            f"New handoff #{handoff.id}\nCustomer: {handoff.customer_id}\nReason: {handoff.reason}"
         )
+
+        await send_to_operator(text)
 
         # Mark AFTER sending: a crash in between gives a duplicate, never a lost message.
         handoff.notified_at = func.now()

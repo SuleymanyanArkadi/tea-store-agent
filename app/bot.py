@@ -1,0 +1,114 @@
+"""Telegram bot: a thin client of our API. Run (API must be running):
+    uv run python -m app.bot
+
+The bot does not call the agent directly: it sends every message to POST /chat, like any
+other channel. The API keeps history, locks and checks; the bot only adds WHO is writing.
+
+TODO 1  conversation_id(message) -> str
+        Decide when a conversation starts anew. Options:
+          f"tg-{message.chat.id}"                    one endless conversation per chat
+          f"tg-{message.chat.id}-{date.today()}"     a new conversation every day
+        Think: history is sent to the model on every turn (cost), and a customer who
+        comes back next week with a new order does not need last week's talk.
+
+TODO 2  async def ask_agent(http, customer_id, conversation_id, text) -> str
+        POST {settings.api_url}/chat with header X-API-Key = settings.api_key and JSON
+        {"conversation_id": ..., "customer_id": ..., "message": ...}; return the "answer".
+        Errors must become a friendly sentence for the customer, never a traceback:
+          409                     -> "I'm still answering your previous message, please send it again."
+          httpx.TimeoutException  -> "Sorry, this is taking too long. Please try again."
+          any other error         -> "Sorry, something went wrong. Please try again later."
+          (also log it: logger.exception(...) or logger.error(...), the customer must not see details)
+        Hints: response.status_code, response.raise_for_status(), response.json()["answer"],
+               except httpx.HTTPError catches both HTTP status errors and network errors.
+
+TODO 3  on_text: show "typing..." (see lessons/lesson11_hello_bot.py), call ask_agent with
+        customer_id = f"tg-{message.from_user.id}", answer with the text.
+        Note: "typing..." disappears after ~5 seconds; for now one call is enough.
+"""
+
+import asyncio
+import logging
+from datetime import date
+
+import httpx
+from aiogram import Bot, Dispatcher, F
+from aiogram.enums import ChatAction
+from aiogram.filters import CommandStart
+from aiogram.types import Message
+
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+dp = Dispatcher()
+
+GREETING = (
+    "Hi! I'm the Leaf & Cup assistant. Ask me about delivery, returns, brewing, "
+    "or your order (send its number, for example T-1002)."
+)
+
+
+def conversation_id(message: Message) -> str:
+    return f"tg-{message.chat.id}-{date.today()}"
+
+
+async def ask_agent(http: httpx.AsyncClient, customer_id: str, conv_id: str, text: str) -> str:
+    if len(text) > 2000:
+        return "Your message is too long, please shorten it to 2000 characters"
+
+    try:
+        response = await http.post(
+            f"{settings.api_url}/chat",
+            headers={"X-API-Key": settings.api_key},
+            json={"customer_id": customer_id, "conversation_id": conv_id, "message": text},
+        )
+        if response.status_code == 409:
+            return "I'm still answering your previous message, please send it again."
+
+        response.raise_for_status()
+        return response.json()["answer"]
+    except httpx.TimeoutException:
+        logger.warning("timeout")
+        return "Sorry, this is taking too long. Please try again."
+    except httpx.HTTPError:
+        logger.exception("chat request failed")
+        return "Sorry, something went wrong. Please try again later."
+
+
+@dp.message(CommandStart())
+async def on_start(message: Message) -> None:
+    await message.answer(GREETING)
+
+
+@dp.message(F.text)
+async def on_text(message: Message, http: httpx.AsyncClient) -> None:
+    logger.info(f"from_user.id={message.from_user.id}  chat.id={message.chat.id}")
+    await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)  # "typing..."
+
+    customer_id = f"tg-{message.from_user.id}"
+    answer = await ask_agent(
+        http, customer_id=customer_id, conv_id=conversation_id(message), text=message.text
+    )
+
+    await message.answer(answer)
+
+
+@dp.message()
+async def on_other(message: Message) -> None:
+    await message.answer("I can only read text messages for now.")
+
+
+async def main() -> None:
+    if not settings.telegram_bot_token:
+        raise SystemExit("TELEGRAM_BOT_TOKEN is empty in .env")
+    logging.basicConfig(level=logging.INFO)
+    bot = Bot(settings.telegram_bot_token)
+    # One HTTP client for the whole bot (connection reuse). The agent can take a while:
+    # several model calls and tools, so the timeout is generous.
+    async with httpx.AsyncClient(timeout=60) as http:
+        dp["http"] = http
+        await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

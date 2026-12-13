@@ -1,11 +1,11 @@
-"""handoff + notify_operator job, on the REAL database.
+"""handoff + notify_operator job.
 
-The tests need `jobs` and `handoffs` to be empty (otherwise they skip, to protect real data)
-and clean both tables at the end.
+Run against the test database (see tests/conftest.py). Telegram is replaced by a fake: the
+tests must never send real messages. They need `jobs` and `handoffs` to be empty and clean
+both tables at the end.
 """
 
 import asyncio
-import logging
 
 import pytest
 from sqlalchemy import delete, select, text
@@ -85,17 +85,41 @@ def test_duplicate_handoff_creates_no_second_job():
     run(go())
 
 
-def test_notify_marks_the_handoff_and_a_repeat_does_not_notify_again(caplog):
+def test_notify_marks_the_handoff_and_a_repeat_does_not_notify_again(monkeypatch):
+    sent = []
+
+    async def fake_send(text: str) -> None:
+        sent.append(text)
+
+    # The handler looks up `send_to_operator` in app.worker when it runs, so we replace it there.
+    monkeypatch.setattr("app.worker.send_to_operator", fake_send)
+
+    async def go():
+        await _create(reason="wants a human")
+        [job] = await _jobs()
+        await handle_notify_operator(job.payload)
+        await handle_notify_operator(job.payload)  # the same job runs twice
+        assert len(sent) == 1
+        assert "wants a human" in sent[0]
+        [handoff] = await _handoffs()
+        assert handoff.notified_at is not None
+
+    run(go())
+
+
+def test_failed_send_is_an_error_and_the_handoff_stays_unnotified(monkeypatch):
+    async def broken_send(text: str) -> None:
+        raise RuntimeError("telegram down")
+
+    monkeypatch.setattr("app.worker.send_to_operator", broken_send)
+
     async def go():
         await _create()
         [job] = await _jobs()
-        with caplog.at_level(logging.INFO, logger="app.worker"):
-            await handle_notify_operator(job.payload)
-            await handle_notify_operator(job.payload)  # the same job runs twice
-        notices = [r for r in caplog.records if "NOTIFY OPERATOR" in r.getMessage()]
-        assert len(notices) == 1
+        with pytest.raises(RuntimeError, match="telegram down"):
+            await handle_notify_operator(job.payload)  # the worker will retry this job
         [handoff] = await _handoffs()
-        assert handoff.notified_at is not None
+        assert handoff.notified_at is None  # not marked: the message must not be lost
 
     run(go())
 
