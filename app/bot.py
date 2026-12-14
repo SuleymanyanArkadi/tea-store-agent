@@ -70,9 +70,44 @@ async def ask_agent(http: httpx.AsyncClient, customer_id: str, text: str) -> str
         return "Sorry, something went wrong. Please try again later."
 
 
+# Quick buttons under the greeting. The button carries only a short KEY; the text that goes to
+# the agent lives here, so a forged callback can never make the bot send arbitrary text.
+# A value of None means "no agent needed, just answer".
+QUICK_QUESTIONS = {
+    "order": ("Track my order", None),
+    "delivery": ("Delivery & returns", "How does delivery work and what is your return policy?"),
+    "tea": ("Tea recommendations", "Which teas do you recommend? Please ask me what I like."),
+    "human": ("Talk to a human", "I want to talk to a human operator."),
+}
+ORDER_PROMPT = "Send me your order number, for example T-1002, and I'll check its status."
+
+
+def quick_keyboard() -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text=title, callback_data=f"quick:{key}")]
+        for key, (title, _) in QUICK_QUESTIONS.items()
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 @dp.message(CommandStart())
 async def on_start(message: Message) -> None:
-    await message.answer(GREETING)
+    await message.answer(GREETING, reply_markup=quick_keyboard())
+
+
+@dp.callback_query(F.data.startswith("quick:"))
+async def on_quick(query: CallbackQuery, http: httpx.AsyncClient) -> None:
+    await query.answer()  # stops the spinner on the button; must be answered quickly
+    key = query.data.removeprefix("quick:")
+    if key not in QUICK_QUESTIONS or query.message is None:
+        return
+    _, question = QUICK_QUESTIONS[key]
+    if question is None:
+        await query.message.answer(ORDER_PROMPT)
+        return
+    await query.bot.send_chat_action(query.message.chat.id, ChatAction.TYPING)
+    answer = await ask_agent(http, f"tg-{query.from_user.id}", question)
+    await query.message.answer(answer)
 
 
 def parse_reply(text: str) -> tuple[int, str] | None:

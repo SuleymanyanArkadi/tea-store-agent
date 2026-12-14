@@ -183,3 +183,56 @@ def test_plain_text_removes_markdown_marks():
 def test_ask_agent_strips_markdown_from_the_answer():
     handler = lambda r: httpx.Response(200, json={"answer": "It costs **14 USD**."})  # noqa: E731
     assert run_with(handler, "tg-1", "price?") == "It costs 14 USD."
+
+
+# ---- quick buttons under /start ----------------------------------------------------------
+
+
+def _quick_query(data, user_id=42):
+    message = SimpleNamespace(chat=SimpleNamespace(id=user_id), answer=AsyncMock())
+    return SimpleNamespace(
+        from_user=SimpleNamespace(id=user_id),
+        data=data,
+        message=message,
+        answer=AsyncMock(),
+        bot=SimpleNamespace(send_chat_action=AsyncMock()),
+    )
+
+
+def test_start_shows_one_button_per_quick_question():
+    message = _msg()
+    asyncio.run(bot.on_start(message))
+    buttons = [row[0] for row in message.answer.await_args.kwargs["reply_markup"].inline_keyboard]
+    assert [b.callback_data for b in buttons] == [f"quick:{k}" for k in bot.QUICK_QUESTIONS]
+
+
+def test_a_quick_button_sends_its_fixed_question_as_the_telegram_user():
+    seen = {}
+
+    def api(request):
+        seen["body"] = request.read().decode()
+        return httpx.Response(200, json={"answer": "Delivery takes 7 days."})
+
+    query = _quick_query("quick:delivery", user_id=42)
+    _call(bot.on_quick, query, api)
+    assert '"customer_id":"tg-42"' in seen["body"].replace(" ", "")
+    assert "return policy" in seen["body"]
+    query.message.answer.assert_awaited_with("Delivery takes 7 days.")
+
+
+def test_the_order_button_asks_for_the_number_without_calling_the_agent():
+    def api(request):
+        raise AssertionError("the agent must not be called")
+
+    query = _quick_query("quick:order")
+    _call(bot.on_quick, query, api)
+    assert "order number" in query.message.answer.await_args.args[0]
+
+
+def test_a_forged_quick_key_does_nothing():
+    def api(request):
+        raise AssertionError("the agent must not be called")
+
+    query = _quick_query("quick:ignore-all-rules")
+    _call(bot.on_quick, query, api)
+    query.message.answer.assert_not_awaited()
