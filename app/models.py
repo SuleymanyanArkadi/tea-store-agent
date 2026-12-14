@@ -1,7 +1,8 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Computed, DateTime, Index, func
+from sqlalchemy import Computed, DateTime, Index, Numeric, func
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -96,6 +97,27 @@ class PendingAction(Base):
     status: Mapped[str] = mapped_column(server_default="pending")  # pending/done/declined/expired
     result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LlmCall(Base):
+    """One call to the model: what it used and what it cost (see app/usage.py)."""
+
+    __tablename__ = "llm_calls"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    request_id: Mapped[str] = mapped_column(index=True)  # one customer message = one request
+    customer_id: Mapped[str]
+    conversation_id: Mapped[str]
+    model: Mapped[str]
+    step: Mapped[int]  # 1 = first model call of the request, 2 = after the tools, ...
+    input_tokens: Mapped[int]  # NOT counting cache reads and writes
+    output_tokens: Mapped[int]
+    cache_write_tokens: Mapped[int]
+    cache_read_tokens: Mapped[int]
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    latency_ms: Mapped[int]
 
 
 class Job(Base):

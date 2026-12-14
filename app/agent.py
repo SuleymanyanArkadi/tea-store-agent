@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -15,6 +17,7 @@ from app.actions import request_cancellation
 from app.handoffs import create_handoff
 from app.knowledge import search
 from app.orders import get_order
+from app.usage import record_call
 
 logger = logging.getLogger(__name__)
 
@@ -203,13 +206,24 @@ async def answer(
     client: AsyncAnthropic, request_context: RequestContext, history: list[dict]
 ) -> str:
     """Run the loop until the model gives a final text answer."""
-    for _ in range(MAX_STEPS):
+    request_id = uuid.uuid4().hex  # ties the model calls of one customer message together
+    for step in range(1, MAX_STEPS + 1):
+        started = time.monotonic()
         response = await client.messages.create(
             model=settings.model,
             max_tokens=1000,
             system=system_prompt(date.today()),
             tools=TOOLS,
             messages=history,
+        )
+        await record_call(
+            request_id=request_id,
+            customer_id=request_context.customer_id,
+            conversation_id=request_context.conversation_id,
+            model=settings.model,
+            step=step,
+            usage=response.usage,
+            latency_ms=round((time.monotonic() - started) * 1000),
         )
         history.append({"role": "assistant", "content": response.content})
 

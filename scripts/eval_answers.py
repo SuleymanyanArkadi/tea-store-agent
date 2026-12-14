@@ -28,6 +28,7 @@ from sqlalchemy import text
 from app.agent import RequestContext, answer
 from app.config import settings
 from app.db import SessionLocal
+from app.usage import cost_usd, tokens_of
 
 ROOT = Path(__file__).parent.parent
 QUESTIONS = ROOT / "evals" / "answer_questions.json"
@@ -66,14 +67,21 @@ class Usage:
 
     def __init__(self, client: AsyncAnthropic) -> None:
         self._client = client
-        self.input_tokens = 0
+        self.input_tokens = 0  # not read from / written to the cache
         self.output_tokens = 0
+        self.cache_write_tokens = 0
+        self.cache_read_tokens = 0
+        self.cost = 0.0
         self.messages = self  # so the agent can call usage.messages.create(...)
 
     async def create(self, **kwargs):
         response = await self._client.messages.create(**kwargs)
-        self.input_tokens += response.usage.input_tokens
-        self.output_tokens += response.usage.output_tokens
+        inp, out, write, read = tokens_of(response.usage)
+        self.input_tokens += inp
+        self.output_tokens += out
+        self.cache_write_tokens += write
+        self.cache_read_tokens += read
+        self.cost += cost_usd(kwargs["model"], inp, out, write, read) or 0
         return response
 
 
@@ -173,9 +181,14 @@ async def clean_up(before: dict[str, str]) -> list[str]:
             text("delete from pending_actions where conversation_id like :p"),
             {"p": CONVERSATION_PREFIX + "%"},
         )
+        # The eval prints its own cost; its calls must not pollute the real cost report.
+        calls = await session.execute(
+            text("delete from llm_calls where conversation_id like :p"),
+            {"p": CONVERSATION_PREFIX + "%"},
+        )
         notes.append(
             f"deleted {handoffs.rowcount} handoffs, {jobs.rowcount} jobs, "
-            f"{actions.rowcount} pending actions"
+            f"{actions.rowcount} pending actions, {calls.rowcount} logged model calls"
         )
         await session.commit()
 
@@ -247,7 +260,11 @@ async def main() -> None:
 
     print(f"\ntime {seconds:.0f}s, model {settings.model}")
     for name, u in (("agent", agent_client), ("grader", grader_client)):
-        print(f"tokens {name:<6} in {u.input_tokens:>7}  out {u.output_tokens:>6}")
+        print(
+            f"tokens {name:<6} in {u.input_tokens:>7}  cache write {u.cache_write_tokens:>6}"
+            f"  cache read {u.cache_read_tokens:>7}  out {u.output_tokens:>6}"
+            f"   cost ${u.cost:.4f}"
+        )
     for note in notes:
         print(note)
 
