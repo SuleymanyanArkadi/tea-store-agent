@@ -51,6 +51,16 @@ def empty_jobs_table():
     run(clean())
 
 
+async def _make_due(job_id: int) -> None:
+    """Pretend the backoff wait is over (instead of sleeping in a test)."""
+    async with SessionLocal() as s:
+        await s.execute(
+            text("UPDATE jobs SET run_after = now() - interval '1 second' WHERE id = :id"),
+            {"id": job_id},
+        )
+        await s.commit()
+
+
 async def _get(job_id: int) -> Job:
     async with SessionLocal() as s:
         return (await s.execute(select(Job).where(Job.id == job_id))).scalar_one()
@@ -123,6 +133,7 @@ def test_failed_job_is_retried_until_max_attempts_then_failed():
         async with SessionLocal() as s:
             job_id = await enqueue(s, "echo", {})
         for attempt in (1, 2, 3):
+            await _make_due(job_id)
             async with SessionLocal() as s:
                 job = await claim_next(s)
                 assert job is not None and job.attempts == attempt
@@ -173,3 +184,83 @@ def test_stuck_job_with_no_attempts_left_becomes_failed_not_pending():
         assert stored.status == "failed" and stored.last_error
 
     run(go())
+
+
+# ---- backoff: a failed job waits before the next try ----------------------------------
+
+
+def test_backoff_grows_and_has_a_ceiling():
+    from app.jobs import BACKOFF_MAX, backoff_seconds
+
+    waits = [backoff_seconds(n, jitter=0) for n in (1, 2, 3, 4, 5, 10)]
+    assert waits[:3] == [5, 20, 80]
+    assert waits == sorted(waits)
+    assert waits[-1] == BACKOFF_MAX
+
+
+def test_backoff_has_a_random_spread_within_twenty_percent():
+    from app.jobs import backoff_seconds
+
+    samples = [backoff_seconds(2) for _ in range(200)]
+    assert all(16 <= x <= 24 for x in samples)  # 20 s +-20%
+    assert len({round(x, 3) for x in samples}) > 100  # really random, not constant
+
+
+def test_a_failed_job_is_not_claimed_again_until_its_wait_is_over():
+    async def go():
+        async with SessionLocal() as s:
+            job_id = await enqueue(s, "echo", {})
+        async with SessionLocal() as s:
+            await claim_next(s)
+            await mark_failed(s, job_id, "boom")
+        stored = await _get(job_id)
+        assert stored.status == "pending" and stored.attempts == 1
+        async with SessionLocal() as s:
+            assert await claim_next(s) is None  # still waiting
+        await _make_due(job_id)
+        async with SessionLocal() as s:
+            job = await claim_next(s)
+            assert job is not None and job.id == job_id
+
+    run(go())
+
+
+def test_each_failure_waits_longer_than_the_one_before():
+    async def go():
+        async with SessionLocal() as s:
+            job_id = await enqueue(s, "echo", {})
+        waits = []
+        for _ in (1, 2):
+            await _make_due(job_id)
+            async with SessionLocal() as s:
+                await claim_next(s)
+                await mark_failed(s, job_id, "boom")
+            async with SessionLocal() as s:
+                waits.append(
+                    (
+                        await s.execute(
+                            text("SELECT extract(epoch FROM run_after - now()) FROM jobs WHERE id = :i"),
+                            {"i": job_id},
+                        )
+                    ).scalar_one()
+                )
+        assert 3 < waits[0] < 7  # about 5 s
+        assert 14 < waits[1] < 26  # about 20 s
+
+    run(go())
+
+
+def test_a_waiting_job_does_not_block_the_jobs_behind_it():
+    async def go():
+        async with SessionLocal() as s:
+            first = await enqueue(s, "echo", {"n": 1})
+            second = await enqueue(s, "echo", {"n": 2})
+        async with SessionLocal() as s:
+            await claim_next(s)
+            await mark_failed(s, first, "boom")  # now waits
+        async with SessionLocal() as s:
+            job = await claim_next(s)
+            assert job is not None and job.id == second
+
+    run(go())
+

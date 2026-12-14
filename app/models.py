@@ -130,6 +130,8 @@ class Job(Base):
     max_attempts: Mapped[int] = mapped_column(server_default="3")
     last_error: Mapped[str | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # A pending job is taken only when this time has come (a retry waits here: backoff).
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (

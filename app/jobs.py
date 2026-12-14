@@ -1,9 +1,25 @@
+import random
 from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Job
+
+
+BACKOFF_BASE = 5  # seconds before the 2nd attempt
+BACKOFF_FACTOR = 4  # every next wait is 4 times longer: 5 s, 20 s, 80 s, ...
+BACKOFF_MAX = 300  # but never longer than 5 minutes
+
+
+def backoff_seconds(attempts: int, jitter: float = 0.2) -> float:
+    """How long to wait before the next try, after `attempts` failed tries.
+
+    Waits grow so that a service that is down (Telegram, the model API) is not hit again
+    at once, and a random +-20% spread keeps many failed jobs from retrying in the same second.
+    """
+    delay = min(BACKOFF_BASE * BACKOFF_FACTOR ** max(attempts - 1, 0), BACKOFF_MAX)
+    return delay * random.uniform(1 - jitter, 1 + jitter)
 
 
 async def enqueue(session: AsyncSession, type: str, payload: dict) -> int:
@@ -16,7 +32,7 @@ async def enqueue(session: AsyncSession, type: str, payload: dict) -> int:
 async def claim_next(session: AsyncSession) -> Job | None:
     res = await session.execute(
         select(Job)
-        .where(Job.status == "pending")
+        .where(Job.status == "pending", Job.run_after <= func.now())
         .order_by(Job.id)
         .limit(1)
         .with_for_update(skip_locked=True)
@@ -45,6 +61,7 @@ async def mark_failed(session: AsyncSession, job_id: int, error_message: str) ->
         job.last_error = error_message
         if job.attempts < job.max_attempts:
             job.status = "pending"
+            job.run_after = func.now() + timedelta(seconds=backoff_seconds(job.attempts))
         await session.commit()
 
 
