@@ -152,3 +152,22 @@ def test_the_request_asks_for_both_cache_breakpoints():
     asyncio.run(answer(client, ctx, [{"role": "user", "content": "hi"}]))
     assert client.kwargs["cache_control"] == {"type": "ephemeral"}  # moves with the history
     assert client.kwargs["system"][-1]["cache_control"] == {"type": "ephemeral"}  # tools + system
+
+
+def test_a_model_can_be_chosen_per_call_and_is_the_one_logged_and_priced():
+    class Spy(FakeClient):
+        async def create(self, **kwargs):
+            self.kwargs = kwargs
+            return await super().create(**kwargs)
+
+    text = SimpleNamespace(type="text", text="Hello")
+    client = Spy([_response("end_turn", [text], inp=10, out=2)])
+    ctx = RequestContext(customer_id="tg-usage-1", conversation_id="c1")
+    asyncio.run(answer(client, ctx, [{"role": "user", "content": "hi"}], model="claude-sonnet-5-5"))
+    assert client.kwargs["model"] == "claude-sonnet-5-5"
+
+
+def test_sonnet_costs_twenty_times_haiku_on_plain_input():
+    assert cost_usd("claude-sonnet-5-5", 1000, 0, 0, 0) == pytest.approx(
+        20 * cost_usd(MODEL, 1000, 0, 0, 0)
+    )

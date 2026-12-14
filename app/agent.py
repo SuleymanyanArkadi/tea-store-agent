@@ -203,14 +203,21 @@ async def run_tool(name: str, raw_input: dict, request_context: RequestContext) 
 
 
 async def answer(
-    client: AsyncAnthropic, request_context: RequestContext, history: list[dict]
+    client: AsyncAnthropic,
+    request_context: RequestContext,
+    history: list[dict],
+    model: str | None = None,
 ) -> str:
-    """Run the loop until the model gives a final text answer."""
+    """Run the loop until the model gives a final text answer.
+
+    `model` is for comparing models in the evals; normally settings.model is used.
+    """
+    model = model or settings.model
     request_id = uuid.uuid4().hex  # ties the model calls of one customer message together
     for step in range(1, MAX_STEPS + 1):
         started = time.monotonic()
         response = await client.messages.create(
-            model=settings.model,
+            model=model,
             max_tokens=1000,
             # Two cache breakpoints (measured in lesson 12, see the note):
             # 1) the end of the system block caches tools + system, which are the same for
@@ -231,7 +238,7 @@ async def answer(
             request_id=request_id,
             customer_id=request_context.customer_id,
             conversation_id=request_context.conversation_id,
-            model=settings.model,
+            model=model,
             step=step,
             usage=response.usage,
             latency_ms=round((time.monotonic() - started) * 1000),

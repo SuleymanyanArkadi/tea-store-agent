@@ -28,6 +28,9 @@ class Price:
 # model -> (price for prompts up to LONG_PROMPT tokens, price above it)
 PRICES: dict[str, tuple[Price, Price]] = {
     "claude-haiku-5-5": (Price(0.10, 0.50, 0.125, 0.01), Price(0.50, 2.50, 0.625, 0.05)),
+    # Sonnet and Opus 5.5 have one flat price for the whole 1M context (cache reads 0.05x).
+    "claude-sonnet-5-5": (Price(2, 10, 2.5, 0.10),) * 2,
+    "claude-opus-5-5": (Price(4, 20, 5, 0.20),) * 2,
 }
 
 

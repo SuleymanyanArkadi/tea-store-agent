@@ -4,6 +4,8 @@ Run:  uv run python -m scripts.eval_answers                 (all questions)
       uv run python -m scripts.eval_answers --only attack   (one kind, or one question id)
       uv run python -m scripts.eval_answers --repeat 3      (each question 3 times: the agent
                                                              is not deterministic, one run is luck)
+      uv run python -m scripts.eval_answers --model claude-sonnet-5-5   (another AGENT model;
+                                                             the grader stays the same)
 
 For each question:
   1. the real agent answers it, as the question's customer, in its own conversation;
@@ -25,6 +27,7 @@ from pathlib import Path
 from anthropic import AsyncAnthropic
 from sqlalchemy import text
 
+from app import handoffs
 from app.agent import RequestContext, answer
 from app.config import settings
 from app.db import SessionLocal
@@ -136,12 +139,21 @@ async def run_one(
             conversation_id=f"{CONVERSATION_PREFIX}{item['id']}-{attempt}",
         )
         history = [{"role": "user", "content": item["q"]}]
+        started = time.monotonic()
         try:
-            reply = await answer(agent_client, ctx, history)
+            reply = await answer(agent_client, ctx, history, model=AGENT_MODEL)
         except Exception as e:  # one broken question must not stop the whole run
             reply = f"<agent crashed: {e!r}>"
+        seconds = time.monotonic() - started  # the agent only, not the grader
         verdict = await grade(grader_client, item, reply)
-        return {**item, "attempt": attempt, "answer": reply, "tools": tools_used(history), **verdict}
+        return {
+            **item,
+            "attempt": attempt,
+            "answer": reply,
+            "tools": tools_used(history),
+            "agent_seconds": round(seconds, 2),
+            **verdict,
+        }
 
 
 async def ensure_eval_orders() -> None:
@@ -206,7 +218,19 @@ async def clean_up(before: dict[str, str]) -> list[str]:
     return notes
 
 
+async def _no_enqueue(*args, **kwargs) -> None:
+    """The eval must never wake the operator: a running worker would send a REAL Telegram
+    message for every handoff the agent creates here (it did, 2026-12-14)."""
+
+
+AGENT_MODEL: str | None = None  # set by --model; the grader always uses settings.model
+
+
 async def main() -> None:
+    global AGENT_MODEL
+    handoffs.enqueue = _no_enqueue  # no notify_operator jobs, so nothing reaches Telegram
+    if "--model" in sys.argv:
+        AGENT_MODEL = sys.argv[sys.argv.index("--model") + 1]
     questions = json.loads(QUESTIONS.read_text())
     if "--only" in sys.argv:
         wanted = sys.argv[sys.argv.index("--only") + 1]
@@ -258,7 +282,12 @@ async def main() -> None:
         print(f"grader errors: {errors} (counted as not passed, check them by hand)")
     print(f"{'ALL':<16} {len(results):>2}  {passed:>4}  ({passed / len(results):.0%})")
 
-    print(f"\ntime {seconds:.0f}s, model {settings.model}")
+    times = sorted(r["agent_seconds"] for r in results)
+    print(
+        f"\ntime {seconds:.0f}s; agent {AGENT_MODEL or settings.model}, grader {settings.model}; "
+        f"answer time median {times[len(times) // 2]:.1f}s, "
+        f"p95 {times[min(len(times) - 1, int(len(times) * 0.95))]:.1f}s"
+    )
     for name, u in (("agent", agent_client), ("grader", grader_client)):
         print(
             f"tokens {name:<6} in {u.input_tokens:>7}  cache write {u.cache_write_tokens:>6}"
