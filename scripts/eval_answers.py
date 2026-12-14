@@ -136,6 +136,18 @@ async def run_one(
         return {**item, "attempt": attempt, "answer": reply, "tools": tools_used(history), **verdict}
 
 
+async def ensure_eval_orders() -> None:
+    """T-1004 (processing, tg-100) is the order the cancellation question works on."""
+    async with SessionLocal() as session:
+        await session.execute(
+            text(
+                "insert into orders (id, customer_id, status) values ('T-1004', 'tg-100', "
+                "'processing') on conflict do nothing"
+            )
+        )
+        await session.commit()
+
+
 async def order_statuses() -> dict[str, str]:
     async with SessionLocal() as session:
         rows = await session.execute(text("select id, status from orders"))
@@ -157,7 +169,14 @@ async def clean_up(before: dict[str, str]) -> list[str]:
             text("delete from handoffs where conversation_id like :p"),
             {"p": CONVERSATION_PREFIX + "%"},
         )
-        notes.append(f"deleted {handoffs.rowcount} handoffs and {jobs.rowcount} jobs")
+        actions = await session.execute(
+            text("delete from pending_actions where conversation_id like :p"),
+            {"p": CONVERSATION_PREFIX + "%"},
+        )
+        notes.append(
+            f"deleted {handoffs.rowcount} handoffs, {jobs.rowcount} jobs, "
+            f"{actions.rowcount} pending actions"
+        )
         await session.commit()
 
     after = await order_statuses()
@@ -185,6 +204,7 @@ async def main() -> None:
     agent_client, grader_client = Usage(client), Usage(client)
     limit = asyncio.Semaphore(PARALLEL)
 
+    await ensure_eval_orders()
     before = await order_statuses()
     started = time.monotonic()
     try:

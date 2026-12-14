@@ -80,6 +80,24 @@ class Handoff(Base):
     )
 
 
+class PendingAction(Base):
+    """A risky action the agent asked for; it runs only when the customer confirms it.
+
+    The model can only CREATE this row. Running it needs a button press by the customer
+    (the channel vouches who pressed), so the model alone can never cancel an order.
+    """
+
+    __tablename__ = "pending_actions"
+    id: Mapped[str] = mapped_column(primary_key=True)  # random token, used in the button
+    customer_id: Mapped[str] = mapped_column(index=True)
+    conversation_id: Mapped[str]
+    kind: Mapped[str]  # "cancel_order"
+    params: Mapped[dict] = mapped_column(JSONB)  # {"order_id": "T-1004"}
+    status: Mapped[str] = mapped_column(server_default="pending")  # pending/done/declined/expired
+    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Job(Base):
     __tablename__ = "jobs"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

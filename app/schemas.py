@@ -21,8 +21,27 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
 
 
+class ActionOut(BaseModel):
+    """Something the customer must confirm; the channel shows it as buttons."""
+
+    id: str
+    kind: str
+    order_id: str
+
+
 class ChatOut(BaseModel):
     answer: str
+    actions: list[ActionOut] = []
+
+
+class ActionIn(BaseModel):
+    customer_id: str = Field(min_length=1)
+
+
+class ActionResultOut(BaseModel):
+    status: str  # cancelled / already_cancelled / declined / failed
+    order_id: str
+    detail: str | None = None
 
 
 class NewConversationIn(BaseModel):

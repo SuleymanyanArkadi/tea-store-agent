@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from anthropic import AsyncAnthropic
@@ -11,9 +11,10 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.config import settings
 from app.db import SessionLocal
+from app.actions import request_cancellation
 from app.handoffs import create_handoff
 from app.knowledge import search
-from app.orders import cancel_order, get_order
+from app.orders import get_order
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,8 @@ def system_prompt(today: date) -> str:
 class RequestContext:
     customer_id: str
     conversation_id: str
+    # Filled by tools during one request: confirmations the channel must show as buttons.
+    actions: list[dict] = field(default_factory=list)
 
 
 class OrderArgs(BaseModel):
@@ -65,7 +68,7 @@ class HandoffArgs(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
-class CancelOrderArgs(BaseModel):
+class CancelRequestArgs(BaseModel):
     order_id: str
 
 
@@ -102,17 +105,25 @@ async def handoff_to_human(args: HandoffArgs, request_context: RequestContext) -
         return res
 
 
-async def cancel_order_tool(args: CancelOrderArgs, request_context: RequestContext) -> dict:
+async def request_cancellation_tool(
+    args: CancelRequestArgs, request_context: RequestContext
+) -> dict:
     async with SessionLocal() as session:
-        res = await cancel_order(session, args.order_id, request_context.customer_id)
-        return res
+        res = await request_cancellation(
+            session, request_context.customer_id, request_context.conversation_id, args.order_id
+        )
+    if res.get("status") == "awaiting_confirmation":
+        request_context.actions.append(
+            {"id": res["action_id"], "kind": "cancel_order", "order_id": res["order_id"]}
+        )
+    return res
 
 
 REGISTRY: dict = {
     "get_order_status": (OrderArgs, get_order_status),
     "search_knowledge": (KnowledgeSearchArgs, search_knowledge),
     "handoff_to_human": (HandoffArgs, handoff_to_human),
-    "cancel_order": (CancelOrderArgs, cancel_order_tool),
+    "request_cancellation": (CancelRequestArgs, request_cancellation_tool),
 }
 
 TOOLS: list[dict] = [
@@ -149,23 +160,23 @@ TOOLS: list[dict] = [
         "input_schema": HandoffArgs.model_json_schema(),
     },
     {
-        "name": "cancel_order",
+        "name": "request_cancellation",
         "description": (
-            "Cancel the customer's order. Use it only when the customer clearly asks to cancel "
-            "a specific order. First call get_order_status: if the order is not 'processing', "
-            "explain that it cannot be cancelled (for a shipped order, mention returns) and do "
-            "not ask for confirmation. If it is 'processing', ask the customer to confirm the "
-            "order number, and call cancel_order only after they confirm. "
+            "Ask to cancel the customer's order. This does NOT cancel it: the customer must "
+            "press a confirmation button that appears under your message. Use it only when the "
+            "customer clearly asks to cancel a specific order. First call get_order_status: if "
+            "the order is not 'processing', explain that it cannot be cancelled (for a shipped "
+            "order, mention returns) and do not call this tool. "
             "The input is a JSON object with one property: 'order_id' (string). "
-            "An order can be cancelled only while its status is 'processing'. "
-            "This tool only changes the order status; it does not return money, so never "
-            "promise a refund amount or a refund date. "
-            "Returns {'status': 'cancelled'}, {'status': 'already_cancelled'} if the order "
-            "was cancelled earlier, or {'error': ...}: 'order not found', or "
-            "'cannot cancel: order is <status>' (for example, it has already shipped). "
-            "After an error, explain it to the customer and do not retry the call."
+            "Returns {'status': 'awaiting_confirmation'}: then tell the customer, in one or two "
+            "sentences, that the order is NOT cancelled yet and they should press the confirm "
+            "button below; never say that it was cancelled. "
+            "Other results: {'status': 'already_cancelled'}, or {'error': ...}: 'order not "
+            "found', or 'cannot cancel: order is <status>'. After an error, explain it and do "
+            "not retry. Cancelling only changes the order status; it does not return money, "
+            "so never promise a refund amount or a refund date."
         ),
-        "input_schema": CancelOrderArgs.model_json_schema(),
+        "input_schema": CancelRequestArgs.model_json_schema(),
     },
 ]
 

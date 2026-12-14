@@ -15,7 +15,7 @@ from app.config import settings
 def run_with(handler, *args):
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-            return await ask_agent(http, *args)
+            return (await ask_agent(http, *args))[0]  # the text; actions have their own tests
 
     return asyncio.run(go())
 
@@ -217,7 +217,7 @@ def test_a_quick_button_sends_its_fixed_question_as_the_telegram_user():
     _call(bot.on_quick, query, api)
     assert '"customer_id":"tg-42"' in seen["body"].replace(" ", "")
     assert "return policy" in seen["body"]
-    query.message.answer.assert_awaited_with("Delivery takes 7 days.")
+    assert query.message.answer.await_args.args == ("Delivery takes 7 days.",)
 
 
 def test_the_order_button_asks_for_the_number_without_calling_the_agent():
@@ -235,4 +235,69 @@ def test_a_forged_quick_key_does_nothing():
 
     query = _quick_query("quick:ignore-all-rules")
     _call(bot.on_quick, query, api)
+    query.message.answer.assert_not_awaited()
+
+
+# ---- confirmation buttons for risky actions ---------------------------------------------
+
+
+def test_actions_become_yes_and_keep_buttons():
+    keyboard = bot.actions_keyboard([{"id": "abc", "kind": "cancel_order", "order_id": "T-1004"}])
+    yes, no = keyboard.inline_keyboard[0]
+    assert (yes.text, yes.callback_data) == ("Yes, cancel T-1004", "confirm:abc")
+    assert no.callback_data == "decline:abc"
+    assert bot.actions_keyboard([]) is None
+
+
+def test_ask_agent_passes_the_actions_to_the_caller():
+    action = {"id": "abc", "kind": "cancel_order", "order_id": "T-1004"}
+    handler = lambda r: httpx.Response(200, json={"answer": "Please confirm.", "actions": [action]})  # noqa: E731
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            return await ask_agent(http, "tg-1", "cancel T-1004")
+
+    assert asyncio.run(go()) == ("Please confirm.", [action])
+
+
+def _action_query(data, user_id=42):
+    query = _quick_query(data, user_id)
+    query.message.edit_reply_markup = AsyncMock()
+    return query
+
+
+def test_confirm_uses_the_telegram_user_and_removes_the_buttons():
+    seen = {}
+
+    def api(request):
+        seen["url"], seen["body"] = str(request.url), request.read().decode().replace(" ", "")
+        return httpx.Response(200, json={"status": "cancelled", "order_id": "T-1004"})
+
+    query = _action_query("confirm:abc", user_id=42)
+    _call(bot.on_confirm, query, api)
+    assert seen["url"] == "http://api.test/actions/abc/confirm"
+    assert '"customer_id":"tg-42"' in seen["body"]
+    query.message.edit_reply_markup.assert_awaited_once_with(reply_markup=None)
+    assert "T-1004 is cancelled" in query.message.answer.await_args.args[0]
+
+
+def test_keep_it_leaves_the_order_alone():
+    api = lambda r: httpx.Response(200, json={"status": "declined", "order_id": "T-1004"})  # noqa: E731
+    query = _action_query("decline:abc")
+    _call(bot.on_decline, query, api)
+    assert "stays as it is" in query.message.answer.await_args.args[0]
+
+
+def test_an_expired_action_shows_an_alert_and_removes_the_buttons():
+    query = _action_query("confirm:abc")
+    _call(bot.on_confirm, query, lambda r: httpx.Response(409))
+    assert query.answer.await_args.kwargs["show_alert"] is True
+    query.message.edit_reply_markup.assert_awaited_once()
+    query.message.answer.assert_not_awaited()
+
+
+def test_a_forged_action_id_is_refused_politely():
+    query = _action_query("confirm:someone-elses")
+    _call(bot.on_confirm, query, lambda r: httpx.Response(404))
+    assert "not found" in query.answer.await_args.args[0]
     query.message.answer.assert_not_awaited()

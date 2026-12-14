@@ -44,9 +44,12 @@ def plain_text(text: str) -> str:
     return re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
 
 
-async def ask_agent(http: httpx.AsyncClient, customer_id: str, text: str) -> str:
+async def ask_agent(
+    http: httpx.AsyncClient, customer_id: str, text: str
+) -> tuple[str, list[dict]]:
+    """Send the message to the API. Return (text for the customer, actions to confirm)."""
     if len(text) > 2000:
-        return "Your message is too long, please shorten it to 2000 characters"
+        return "Your message is too long, please shorten it to 2000 characters", []
 
     try:
         response = await http.post(
@@ -56,18 +59,39 @@ async def ask_agent(http: httpx.AsyncClient, customer_id: str, text: str) -> str
             json={"customer_id": customer_id, "message": text},
         )
         if response.status_code == 409:
-            return "I'm still answering your previous message, please send it again."
+            return "I'm still answering your previous message, please send it again.", []
         if response.status_code == 429:
-            return "You have reached today's message limit. Please come back tomorrow."
+            return "You have reached today's message limit. Please come back tomorrow.", []
 
         response.raise_for_status()
-        return plain_text(response.json()["answer"])
+        data = response.json()
+        return plain_text(data["answer"]), data.get("actions", [])
     except httpx.TimeoutException:
         logger.warning("timeout")
-        return "Sorry, this is taking too long. Please try again."
+        return "Sorry, this is taking too long. Please try again.", []
     except httpx.HTTPError:
         logger.exception("chat request failed")
-        return "Sorry, something went wrong. Please try again later."
+        return "Sorry, something went wrong. Please try again later.", []
+
+
+def actions_keyboard(actions: list[dict]) -> InlineKeyboardMarkup | None:
+    """[Yes, cancel T-1004] [Keep it] for every action the agent asked to confirm."""
+    rows = []
+    for action in actions:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"Yes, cancel {action['order_id']}",
+                    callback_data=f"confirm:{action['id']}",
+                ),
+                InlineKeyboardButton(text="Keep it", callback_data=f"decline:{action['id']}"),
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+async def send_answer(message: Message, answer: str, actions: list[dict]) -> None:
+    await message.answer(answer, reply_markup=actions_keyboard(actions))
 
 
 # Quick buttons under the greeting. The button carries only a short KEY; the text that goes to
@@ -106,8 +130,8 @@ async def on_quick(query: CallbackQuery, http: httpx.AsyncClient) -> None:
         await query.message.answer(ORDER_PROMPT)
         return
     await query.bot.send_chat_action(query.message.chat.id, ChatAction.TYPING)
-    answer = await ask_agent(http, f"tg-{query.from_user.id}", question)
-    await query.message.answer(answer)
+    answer, actions = await ask_agent(http, f"tg-{query.from_user.id}", question)
+    await send_answer(query.message, answer, actions)
 
 
 def parse_reply(text: str) -> tuple[int, str] | None:
@@ -300,15 +324,75 @@ async def on_switch(query: CallbackQuery, http: httpx.AsyncClient) -> None:
     await query.answer("Switched. Write your next message.")  # the small toast in Telegram
 
 
+ACTION_RESULTS = {
+    "cancelled": "Done: order {order} is cancelled.",
+    "already_cancelled": "Order {order} was already cancelled.",
+    "declined": "OK, order {order} stays as it is.",
+    "failed": "Order {order} could not be cancelled: {detail}. Nothing was changed.",
+}
+
+
+async def _answer_action(query: CallbackQuery, http: httpx.AsyncClient, verb: str) -> None:
+    # Who pressed comes from Telegram, never from the button. An action of somebody else
+    # is "not found" for this customer (the API answers 404).
+    customer_id = f"tg-{query.from_user.id}"
+    action_id = query.data.split(":", 1)[1]
+    try:
+        response = await http.post(
+            f"{settings.api_url}/actions/{action_id}/{verb}",
+            headers={API_KEY_HEADER: settings.api_key},
+            json={"customer_id": customer_id},
+        )
+        if response.status_code == 404:
+            await query.answer("This request was not found.", show_alert=True)
+            return
+        if response.status_code == 409:
+            await query.answer("This request has expired or was already handled.", show_alert=True)
+            await _remove_buttons(query)
+            return
+        response.raise_for_status()
+        result = response.json()
+    except httpx.HTTPError:
+        logger.exception("could not %s the action", verb)
+        await query.answer("Sorry, something went wrong. Please try again.", show_alert=True)
+        return
+
+    await query.answer()
+    await _remove_buttons(query)  # a second tap is impossible: the buttons are gone
+    template = ACTION_RESULTS.get(result["status"], "Done.")
+    if query.message is not None:
+        await query.message.answer(
+            template.format(order=result["order_id"], detail=result.get("detail"))
+        )
+
+
+async def _remove_buttons(query: CallbackQuery) -> None:
+    if query.message is not None:
+        try:
+            await query.message.edit_reply_markup(reply_markup=None)
+        except TelegramAPIError:
+            pass  # the message is too old or already edited: not worth failing for
+
+
+@dp.callback_query(F.data.startswith("confirm:"))
+async def on_confirm(query: CallbackQuery, http: httpx.AsyncClient) -> None:
+    await _answer_action(query, http, "confirm")
+
+
+@dp.callback_query(F.data.startswith("decline:"))
+async def on_decline(query: CallbackQuery, http: httpx.AsyncClient) -> None:
+    await _answer_action(query, http, "decline")
+
+
 @dp.message(F.text)
 async def on_text(message: Message, http: httpx.AsyncClient) -> None:
     logger.info(f"from_user.id={message.from_user.id}  chat.id={message.chat.id}")
     await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)  # "typing..."
 
     customer_id = f"tg-{message.from_user.id}"
-    answer = await ask_agent(http, customer_id, message.text)
+    answer, actions = await ask_agent(http, customer_id, message.text)
 
-    await message.answer(answer)
+    await send_answer(message, answer, actions)
 
 
 @dp.message()

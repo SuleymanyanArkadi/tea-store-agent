@@ -9,6 +9,13 @@ from anthropic import AsyncAnthropic
 from fastapi import Depends, FastAPI, Header, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.actions import (
+    ActionNotFound,
+    ActionNotPending,
+    confirm_action,
+    decline_action,
+    history_note,
+)
 from app.agent import RequestContext, answer
 from app.config import settings
 from app.conversations import get_active, list_conversations, start_new, switch_to
@@ -31,6 +38,8 @@ from app.jobs import enqueue
 from app.models import Handoff, Job
 from app.orders import get_order
 from app.schemas import (
+    ActionIn,
+    ActionResultOut,
     ChatIn,
     ChatOut,
     DocumentIn,
@@ -118,7 +127,42 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
         # Another message of this conversation was saved while the model was thinking.
         raise HTTPException(409, "The conversation changed meanwhile, please send it again")
 
-    return ChatOut(answer=response)
+    return ChatOut(answer=response, actions=ctx.actions)
+
+
+async def _finish_action(action_id: str, customer_id: str, run) -> ActionResultOut:
+    """Shared by confirm and decline: run it, map errors, note the outcome in the history."""
+    try:
+        async with SessionLocal() as session:
+            result = await run(session, action_id, customer_id)
+    except ActionNotFound:
+        raise HTTPException(404, "Action not found")
+    except ActionNotPending as e:
+        raise HTTPException(409, f"Action is {e.status}")
+
+    async with SessionLocal() as session:
+        await save_messages(
+            session,
+            customer_id,
+            result["conversation_id"],
+            [{"role": "assistant", "content": history_note(result)}],
+        )
+    failed = "error" in result
+    return ActionResultOut(
+        status="failed" if failed else result["status"],
+        order_id=result["order_id"],
+        detail=result.get("error"),
+    )
+
+
+@app.post("/actions/{action_id}/confirm", dependencies=[Depends(require_api_key)])
+async def confirm_action_endpoint(action_id: str, body: ActionIn) -> ActionResultOut:
+    return await _finish_action(action_id, body.customer_id, confirm_action)
+
+
+@app.post("/actions/{action_id}/decline", dependencies=[Depends(require_api_key)])
+async def decline_action_endpoint(action_id: str, body: ActionIn) -> ActionResultOut:
+    return await _finish_action(action_id, body.customer_id, decline_action)
 
 
 @app.post("/documents", status_code=202, dependencies=[Depends(require_admin_key)])

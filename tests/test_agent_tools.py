@@ -174,28 +174,49 @@ def test_handoff_without_a_reason_is_rejected_before_the_database(monkeypatch):
     assert calls == []
 
 
-def use_fake_cancel(monkeypatch, result: dict) -> list[tuple[str, str]]:
-    calls: list[tuple[str, str]] = []
+def use_fake_request(monkeypatch, result: dict) -> list[tuple[str, str, str]]:
+    calls: list[tuple[str, str, str]] = []
 
-    async def fake_cancel_order(session, order_id, customer_id):
-        calls.append((order_id, customer_id))
+    async def fake_request_cancellation(session, customer_id, conversation_id, order_id):
+        calls.append((customer_id, conversation_id, order_id))
         return result
 
     monkeypatch.setattr(agent, "SessionLocal", FakeSession)
-    monkeypatch.setattr(agent, "cancel_order", fake_cancel_order)
+    monkeypatch.setattr(agent, "request_cancellation", fake_request_cancellation)
     return calls
 
 
-def test_cancel_order_uses_the_customer_from_the_context(monkeypatch):
-    calls = use_fake_cancel(monkeypatch, {"status": "cancelled"})
+def test_request_cancellation_uses_the_customer_from_the_context(monkeypatch):
+    calls = use_fake_request(monkeypatch, {"status": "already_cancelled"})
     raw = {"order_id": "T-1003", "customer_id": "tg-100"}  # the model tries to be someone else
-    text, is_error = asyncio.run(run_tool("cancel_order", raw, STRANGER))
+    text, is_error = asyncio.run(run_tool("request_cancellation", raw, STRANGER))
     assert not is_error
-    assert json.loads(text) == {"status": "cancelled"}
-    assert calls == [("T-1003", "tg-200")]
+    assert calls == [("tg-200", STRANGER.conversation_id, "T-1003")]
 
 
-def test_cancel_order_without_order_id_never_reaches_the_database(monkeypatch):
-    calls = use_fake_cancel(monkeypatch, {"status": "cancelled"})
-    assert asyncio.run(run_tool("cancel_order", {}, CUSTOMER))[1]
+def test_request_cancellation_queues_a_confirmation_for_the_channel(monkeypatch):
+    use_fake_request(
+        monkeypatch,
+        {"status": "awaiting_confirmation", "action_id": "abc", "order_id": "T-1004"},
+    )
+    context = RequestContext(customer_id="tg-100", conversation_id="c1")
+    asyncio.run(run_tool("request_cancellation", {"order_id": "T-1004"}, context))
+    assert context.actions == [{"id": "abc", "kind": "cancel_order", "order_id": "T-1004"}]
+
+
+def test_an_error_result_queues_no_confirmation(monkeypatch):
+    use_fake_request(monkeypatch, {"error": "cannot cancel: order is 'shipped'"})
+    context = RequestContext(customer_id="tg-100", conversation_id="c1")
+    asyncio.run(run_tool("request_cancellation", {"order_id": "T-1002"}, context))
+    assert context.actions == []
+
+
+def test_the_model_has_no_tool_that_cancels_directly():
+    assert "cancel_order" not in [tool["name"] for tool in TOOLS]
+    assert "cancel_order" not in agent.REGISTRY
+
+
+def test_request_cancellation_without_order_id_never_reaches_the_database(monkeypatch):
+    calls = use_fake_request(monkeypatch, {"status": "awaiting_confirmation"})
+    assert asyncio.run(run_tool("request_cancellation", {}, CUSTOMER))[1]
     assert calls == []
