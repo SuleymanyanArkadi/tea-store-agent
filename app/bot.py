@@ -11,6 +11,7 @@ Operator commands (only the operator chat): /reply <id> <text>, /close <id>.
 
 import asyncio
 import logging
+import re
 
 import httpx
 from aiogram import Bot, Dispatcher, F
@@ -31,6 +32,18 @@ GREETING = (
 )
 
 
+def plain_text(text: str) -> str:
+    """Safety net for Telegram, which shows Markdown marks literally: **bold** -> bold.
+
+    The prompt already asks the model for plain text; this catches the times it forgets.
+    A single '*' or '_' is left alone (it may be a real character, e.g. in a code or a name).
+    """
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text, flags=re.DOTALL)
+    text = re.sub(r"__(.+?)__", r"\1", text, flags=re.DOTALL)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    return re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
+
+
 async def ask_agent(http: httpx.AsyncClient, customer_id: str, text: str) -> str:
     if len(text) > 2000:
         return "Your message is too long, please shorten it to 2000 characters"
@@ -48,7 +61,7 @@ async def ask_agent(http: httpx.AsyncClient, customer_id: str, text: str) -> str
             return "You have reached today's message limit. Please come back tomorrow."
 
         response.raise_for_status()
-        return response.json()["answer"]
+        return plain_text(response.json()["answer"])
     except httpx.TimeoutException:
         logger.warning("timeout")
         return "Sorry, this is taking too long. Please try again."

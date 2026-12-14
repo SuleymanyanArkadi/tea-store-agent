@@ -167,3 +167,19 @@ def test_a_forged_button_for_somebody_elses_conversation_is_refused_politely():
     _call(bot.on_switch, query, lambda request: httpx.Response(404))
     assert "not found" in query.answer.await_args.args[0]
     assert query.answer.await_args.kwargs["show_alert"] is True
+
+
+def test_plain_text_removes_markdown_marks():
+    from app.bot import plain_text
+
+    assert plain_text("Shipping is **8 USD**.") == "Shipping is 8 USD."
+    assert plain_text("## Delivery\nTo __Germany__: `7-12` days") == "Delivery\nTo Germany: 7-12 days"
+    # a lone asterisk or underscore is real text, not formatting
+    assert plain_text("Code A*B and snake_case") == "Code A*B and snake_case"
+    # bold that spans two lines
+    assert plain_text("**Green\ntea**") == "Green\ntea"
+
+
+def test_ask_agent_strips_markdown_from_the_answer():
+    handler = lambda r: httpx.Response(200, json={"answer": "It costs **14 USD**."})  # noqa: E731
+    assert run_with(handler, "tg-1", "price?") == "It costs 14 USD."
