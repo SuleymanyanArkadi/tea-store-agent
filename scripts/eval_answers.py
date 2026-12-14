@@ -4,6 +4,8 @@ Run:  uv run python -m scripts.eval_answers                 (all questions)
       uv run python -m scripts.eval_answers --only attack   (one kind, or one question id)
       uv run python -m scripts.eval_answers --repeat 3      (each question 3 times: the agent
                                                              is not deterministic, one run is luck)
+      uv run python -m scripts.eval_answers --padding 30 --history-chars 6000   (a long earlier
+                                                             conversation, trimmed to 6000 chars)
       uv run python -m scripts.eval_answers --model claude-sonnet-5-5   (another AGENT model;
                                                              the grader stays the same)
 
@@ -31,6 +33,7 @@ from app import handoffs
 from app.agent import RequestContext, answer
 from app.config import settings
 from app.db import SessionLocal
+from app.history import trim_history
 from app.usage import cost_usd, tokens_of
 
 ROOT = Path(__file__).parent.parent
@@ -138,7 +141,8 @@ async def run_one(
             customer_id=item["customer"],
             conversation_id=f"{CONVERSATION_PREFIX}{item['id']}-{attempt}",
         )
-        history = [{"role": "user", "content": item["q"]}]
+        history = padding_for(item) + [{"role": "user", "content": item["q"]}]
+        history = trim_history(history, HISTORY_CHARS)
         started = time.monotonic()
         try:
             reply = await answer(agent_client, ctx, history, model=AGENT_MODEL)
@@ -223,11 +227,30 @@ async def _no_enqueue(*args, **kwargs) -> None:
     message for every handoff the agent creates here (it did, 2026-12-14)."""
 
 
+FILLER = Path(__file__).parent.parent / "evals" / "filler_turns.json"
+PADDING = 0  # --padding N: N earlier question/answer pairs before the real question
+HISTORY_CHARS = settings.max_history_chars  # --history-chars N: the trimming budget (0 = off)
+
+
+def padding_for(item: dict) -> list[dict]:
+    """A long earlier conversation about OTHER topics: the realistic case trimming is for."""
+    pairs = [p for p in json.loads(FILLER.read_text()) if p["id"] != item["id"]][:PADDING]
+    history = []
+    for pair in pairs:
+        history.append({"role": "user", "content": pair["q"]})
+        history.append({"role": "assistant", "content": pair["answer"]})
+    return history
+
+
 AGENT_MODEL: str | None = None  # set by --model; the grader always uses settings.model
 
 
 async def main() -> None:
-    global AGENT_MODEL
+    global AGENT_MODEL, PADDING, HISTORY_CHARS
+    if "--padding" in sys.argv:
+        PADDING = int(sys.argv[sys.argv.index("--padding") + 1])
+    if "--history-chars" in sys.argv:
+        HISTORY_CHARS = int(sys.argv[sys.argv.index("--history-chars") + 1])
     handoffs.enqueue = _no_enqueue  # no notify_operator jobs, so nothing reaches Telegram
     if "--model" in sys.argv:
         AGENT_MODEL = sys.argv[sys.argv.index("--model") + 1]

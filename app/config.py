@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://tea:tea_dev@127.0.0.1:5432/tea"
     human_mode_hours: int = 24  # an open handoff silences the agent this long, then it expires
     daily_message_limit: int = 30  # messages per customer per UTC day; 0 means no limit
+    # The model sees at most about this many characters of history (about 3.5 chars per
+    # token, 1 token of history costs money on every call). The database keeps everything.
+    # 0 turns trimming off.
+    max_history_chars: int = 60_000
     telegram_bot_token: str = ""  # from @BotFather
     operator_chat_id: int = 0  # the Telegram chat where handoffs are sent
     api_url: str = "http://127.0.0.1:8000"  # the bot talks to our API, like any other client

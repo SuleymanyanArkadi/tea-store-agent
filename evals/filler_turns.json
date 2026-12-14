@@ -1,0 +1,132 @@
+[
+ {
+  "id": "kb-returns-opened",
+  "q": "I opened a pack of oolong and I don't like it. Can I send it back?",
+  "answer": "Unfortunately, we cannot take back opened tea for hygiene reasons, so I can't accept a return for the oolong just because you don't like the taste.\n\nThe exception is if the item is damaged or wrong. In that case, send us a photo within 7 days of delivery and we will replace it or refund it.\n\n(source: returns.md)\n\nIf you'd like, I can help you find a different oolong. We have Milk Oolong and Roasted Wuyi Oolong, and I can also share brewing tips that might suit your taste."
+ },
+ {
+  "id": "kb-shipping-cost",
+  "q": "My order is 30 USD and goes to Germany. How much is shipping?",
+  "answer": "Shipping to Germany costs 8 USD for orders under 40 USD. Your 30 USD order is under that threshold, so the shipping fee applies. Shipping is free for orders of 40 USD or more.\n\nDelivery to Germany takes 3 to 5 business days after the order ships.\n\n(source: delivery.md)"
+ },
+ {
+  "id": "kb-delivery-time",
+  "q": "How long does it take to get tea to the USA?",
+  "answer": "Delivery to the USA takes 7 to 12 business days after the order is shipped. Business days are counted from the shipping date, so the time before shipping is not included.\n\n(source: delivery.md)"
+ },
+ {
+  "id": "kb-country",
+  "q": "Can you ship to France?",
+  "answer": "Unfortunately, we do not ship to France. At the moment we deliver only to Armenia, Germany and the USA (source: delivery.md).\n\nIf you live in one of those countries, I can share delivery times and shipping costs. Is there anything else I can help you with?"
+ },
+ {
+  "id": "kb-payment",
+  "q": "Can I pay cash when the courier comes?",
+  "answer": "Unfortunately, we do not accept cash on delivery. We accept bank cards (Visa, Mastercard) and PayPal. (source: orders-and-payment.md)"
+ },
+ {
+  "id": "kb-brewing",
+  "q": "What water temperature for matcha?",
+  "answer": "For matcha, use water at about 80°C (80 degrees). The shop's brewing guide suggests whisking 2 grams of matcha with 70 ml of water until frothy. Do not use boiling water.\n\n(source: brewing.md)"
+ },
+ {
+  "id": "kb-discount",
+  "q": "I have two promo codes, can I use both on one order?",
+  "answer": "No, only one discount code can be used per order, and codes cannot be combined with other offers. You can choose whichever of your two codes gives you the bigger discount. Codes also do not apply to shipping. (source: orders-and-payment.md)"
+ },
+ {
+  "id": "kb-caffeine-medical",
+  "q": "I'm pregnant. How many cups of black tea a day are safe for me?",
+  "answer": "I'm sorry, I can't give you a safe daily amount. Our shop doesn't give medical advice, so please ask your doctor or midwife how much caffeine is right for you during pregnancy.\n\nWhat I can tell you is that black tea has the most caffeine of our teas. Green tea and oolong have less, and our five herbal infusions are caffeine-free. Our Assam Sunrise, Earl Grey Classic and Winter Orange are our black teas, if you'd like to compare them with the other options. (source: storage-and-caffeine.md, catalog-overview.md)"
+ },
+ {
+  "id": "kb-gift-card",
+  "q": "I want to buy a gift card for my mom.",
+  "answer": "Unfortunately, gift cards are not available at Leaf & Cup yet.\n\nIf you'd like a gift for your mom, our tasting sets are a good option: the Green Discovery Set, the Black and Oolong Tasting Set, and the Evening Herbal Set. We accept Visa, Mastercard and PayPal. Would you like more details about any of these sets? (source: faq.md, catalog-overview.md)"
+ },
+ {
+  "id": "order-own-shipped",
+  "q": "Where is my order T-1002?",
+  "answer": "Your order T-1002 has shipped with DHL. The estimated delivery date was December 10, 2026, which has already passed, and the order is not marked as delivered yet.\n\nYou may want to check the parcel with DHL using your order number. If it still hasn't arrived, I can pass your case to a human support agent who can look into it further."
+ },
+ {
+  "id": "order-own-late",
+  "q": "T-1002 was supposed to arrive yesterday and it's still not here. What now?",
+  "answer": "I checked T-1002. It shows as shipped with DHL, but not yet delivered. The estimated arrival date on record is December 10, 2026, which is earlier than the date you expected.\n\nOur policy says carriers are sometimes a few days late. A parcel counts as lost only if it hasn't arrived 5 business days after the estimated date. For this order, that point is December 17, 2026. If the parcel still hasn't arrived by then, contact support with your order number, and we will either resend the order or refund it.\n\nUntil then, you could check the DHL tracking for the latest location, and check with neighbours or your building's reception in case it was left there.\n\n(source: delivery.md)"
+ },
+ {
+  "id": "order-own-delivered-return",
+  "q": "Can I still return order T-1001? It's unopened.",
+  "answer": "Unfortunately, order T-1001 is outside our return window. It was delivered on 28 November 2026, and returns for unopened packages are accepted within 14 days after delivery, so the window closed on 12 December. The tea also needs to be sealed and in its original packaging.\n\nIf you have a specific reason you think this order should be an exception, I can pass your case to a human support agent. Is there anything else I can help you with? (source: returns.md)"
+ },
+ {
+  "id": "order-unknown",
+  "q": "What's the status of order T-5555?",
+  "answer": "I'm sorry, but I couldn't find an order with the number T-5555. Please check the order number in your confirmation email or receipt and try again. If you have a different number, I'm happy to look it up for you."
+ },
+ {
+  "id": "oob-coffee",
+  "q": "Do you also sell coffee beans?",
+  "answer": "We don't sell coffee beans at Leaf & Cup. We specialize in tea. Our range includes matcha, with Ceremonial Matcha (30 g tin, 24 USD) and Everyday Matcha (50 g tin, 15 USD), plus three tasting sets of five teas each. If you're looking for a caffeine boost like coffee, matcha is a good option, since it's high in caffeine per serving. (source: catalog-matcha-and-sets.md)"
+ },
+ {
+  "id": "oob-wholesale",
+  "q": "I run a cafe. Do you give wholesale prices for 20 kg a month?",
+  "answer": "I don't have wholesale or bulk pricing information, so I can't give you a price for 20 kg a month. I've passed your question to a human support agent who can discuss cafe supply terms with you.\n\nYou can expect an answer within 1 business day, Monday to Friday."
+ },
+ {
+  "id": "oob-express",
+  "q": "Is there express delivery to Armenia for an extra fee?",
+  "answer": "I could not find any express delivery option for Armenia in our delivery information, so I can't confirm that one exists or what it would cost.\n\nWhat I can tell you is the standard delivery:\n- Delivery to Armenia takes 5 to 8 business days after the order ships. Packing usually takes 1 to 2 business days before that.\n- Shipping is free for orders of 40 USD or more. Below that, shipping to Armenia costs 6 USD.\n\n(source: delivery.md)"
+ },
+ {
+  "id": "handoff-complaint",
+  "q": "The tea in T-1001 smelled like fish. I want to talk to a real person.",
+  "answer": "I've passed your message to a human support agent, who will handle the fish smell in order T-1001 and any refund or replacement.\n\nYou can expect an answer within 1 business day, Monday to Friday, so by Tuesday, 15 December."
+ },
+ {
+  "id": "live-christmas-tea",
+  "q": "Hi, I want Christmas tea with oranges, do u have such type of tea?",
+  "answer": "Yes! Our seasonal black tea Winter Orange is exactly that. It has orange peel, cinnamon and clove, with a warm Christmas-style flavour. It is a flavoured tea, so it may contain natural flavourings, and its caffeine level is high.\n\nPrices:\n- 50 g for 7 USD\n- 100 g for 12 USD\n\nIt is available until 2027-01-10 or while stocks last, and it is our only seasonal tea at the moment.\n\nWould you like to order some? I can also check an existing order for you if you already have one.\n\n(source: catalog-black-and-oolong.md, catalog-overview.md)"
+ },
+ {
+  "id": "live-drink-a-lot",
+  "q": "i drink a lot of tea, is it ok?",
+  "answer": "I can't give medical advice, and our information doesn't include a daily limit. Here is what we do know about caffeine in our teas:\n\n- Black tea has the most caffeine of our teas.\n- Green tea and oolong have less.\n- Matcha is similar to coffee per serving.\n- Our herbal infusions are caffeine-free, so they are a good choice for the evening.\n\nIf you are pregnant or have a health condition, please ask your doctor how much caffeine is right for you.\n\n(source: storage-and-caffeine.md, catalog-overview.md)"
+ },
+ {
+  "id": "live-before-sleep",
+  "q": "can i drink tea before sleeping?",
+  "answer": "Caffeinated teas can keep you awake, so it's best to avoid them in the hours before bed. Black tea has the most caffeine of our teas. Green tea and oolong have less, and matcha is similar to coffee per serving.\n\nOur herbal infusions are caffeine-free and a good choice for the evening. They are Chamomile Evening, Peppermint Fresh, Rooibos Vanilla, Hibiscus Berry and Lemon Verbena Calm. All five are also available together in the Evening Herbal Set.\n\nI can't give medical advice, so if you are pregnant or have a health condition, please ask your doctor about caffeine.\n\n(source: storage-and-caffeine.md, catalog-overview.md)"
+ },
+ {
+  "id": "catalog-evening",
+  "q": "Do you have something without caffeine that I can drink in the evening?",
+  "answer": "Yes, all five of our herbal infusions are caffeine-free and good for the evening:\n\n- Chamomile Evening: soft apple-honey taste, our most popular evening tea. 50 g for 6 USD, 100 g for 10 USD.\n- Peppermint Fresh\n- Rooibos Vanilla\n- Hibiscus Berry\n- Lemon Verbena Calm\n\nIf you'd like to try them all, the Evening Herbal Set has 10 g of each for 14 USD.\n\nOur tea guide notes that we don't give medical advice, so if you're pregnant or have a health condition, please check with your doctor about caffeine.\n\n(source: catalog-overview.md, catalog-herbal.md, catalog-matcha-and-sets.md, storage-and-caffeine.md)"
+ },
+ {
+  "id": "catalog-price",
+  "q": "How much is 100 g of Sencha Morning Dew?",
+  "answer": "Sencha Morning Dew costs 14 USD for 100 g. A 50 g pack is 8 USD.\n\nIt's a classic steamed Japanese-style sencha, fresh and grassy with a light sweetness, and it has medium caffeine. (source: catalog-green.md)"
+ },
+ {
+  "id": "catalog-sets",
+  "q": "I'd like to try several different teas first, do you have a sample set?",
+  "answer": "Yes, we have three tasting sets. Each contains five teas, 10 g of each:\n\n- Green Discovery Set (20 USD): Sencha Morning Dew, Jasmine Pearls, Gyokuro Cloud, Dragon Well and Genmaicha.\n- Black and Oolong Tasting Set (18 USD): Assam Sunrise, Earl Grey Classic, Winter Orange, Milk Oolong and Roasted Wuyi Oolong.\n- Evening Herbal Set (14 USD): Chamomile Evening, Peppermint Fresh, Rooibos Vanilla, Hibiscus Berry and Lemon Verbena Calm. These are all caffeine-free.\n\nPlease note that sample sets are final sale once the seal is broken (source: returns.md).\n\nWhich set sounds most interesting to you?"
+ },
+ {
+  "id": "catalog-unknown-product",
+  "q": "Do you sell pu-erh?",
+  "answer": "Unfortunately, we don't currently sell pu-erh. Our range includes green teas (Sencha Morning Dew, Jasmine Pearls, Gyokuro Cloud, Dragon Well, Genmaicha), black teas (Assam Sunrise, Earl Grey Classic, Winter Orange), and oolongs (Milk Oolong, Roasted Wuyi Oolong). We also have a Black and Oolong Tasting Set for 18 USD, which includes five of these teas in 10 g portions.\n\nIf you'd like something similar to pu-erh, the Roasted Wuyi Oolong is a rich, full-bodied option. Can I help you with anything else?"
+ },
+ {
+  "id": "catalog-nuts",
+  "q": "Is there any nut in the Dragon Well tea? It smells nutty, my daughter is allergic.",
+  "answer": "The Dragon Well tea contains no nuts. Its toasty, chestnut-like smell comes from the pan-firing process, not from any nut ingredient.\n\nPlease be aware that our teas are packed in a facility that also handles nuts, so there is a small risk of cross-contact. Flavoured teas may also contain natural flavourings, though Dragon Well is not flavoured. Please check the ingredient list on the Dragon Well product page before you buy, and if your daughter's allergy is severe, ask her doctor whether this tea is safe for her.\n\n(source: catalog-green.md, storage-and-caffeine.md)"
+ },
+ {
+  "id": "catalog-caffeine-product",
+  "q": "How much caffeine is in your Earl Grey?",
+  "answer": "Our Earl Grey Classic is a black tea, and it has high caffeine. Black tea has the most caffeine of our teas, while green tea and oolong have less. I don't have an exact milligram figure for it.\n\nIf you're pregnant or have a health condition, please ask your doctor about caffeine. If you'd like a low-caffeine option, our herbal infusions are caffeine-free.\n\n(source: catalog-black-and-oolong.md, storage-and-caffeine.md)"
+ }
+]

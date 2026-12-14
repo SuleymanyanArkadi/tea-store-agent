@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select, text
@@ -21,6 +22,42 @@ async def load_history(session, customer_id, conversation_id) -> list[dict]:
         history.append({"role": m.role, "content": m.content})
 
     return history
+
+
+TRIM_STEP = 10  # the start of the window moves in jumps of this many messages
+
+
+def _is_typed_text(message: dict) -> bool:
+    """A message the customer typed (not a tool result, which is also role 'user')."""
+    return message["role"] == "user" and isinstance(message["content"], str)
+
+
+def trim_history(history: list[dict], max_chars: int, step: int = TRIM_STEP) -> list[dict]:
+    """Give the model only the END of a long conversation. The database keeps everything.
+
+    Two rules decide how it is cut:
+    1. The window must start with a message the customer typed. A tool_result without
+       the tool_use before it (or an assistant turn first) is an error for the API.
+    2. The start moves only in jumps of `step` messages (0, 10, 20, ...), and only when
+       the rest no longer fits. Between jumps the start is the same for every request,
+       so the beginning of the prompt stays identical and the prompt cache keeps working.
+       Cutting "the last N" on every request would change the beginning each time.
+
+    max_chars <= 0 turns trimming off. The newest customer message is always kept.
+    """
+    if max_chars <= 0 or not history:
+        return history
+    sizes = [len(json.dumps(m["content"], default=str)) for m in history]
+    last_typed = max((i for i, m in enumerate(history) if _is_typed_text(m)), default=0)
+
+    start = 0
+    remaining = sum(sizes)
+    while remaining > max_chars and start + step <= last_typed:
+        remaining -= sum(sizes[start : start + step])
+        start += step
+    while start < last_typed and not _is_typed_text(history[start]):
+        start += 1
+    return history[start:]
 
 
 async def count_user_messages_today(session, customer_id: str) -> int:

@@ -24,6 +24,7 @@ from app.history import (
     ConversationChanged,
     count_user_messages_today,
     load_history,
+    trim_history,
     save_messages,
 )
 from app.handoffs import (
@@ -107,8 +108,12 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
                 session, handoff, conversation_id, chat_in.message
             )
             return ChatOut(answer=HUMAN_MODE_ANSWER)
-        history = await load_history(session, chat_in.customer_id, conversation_id)
-    before = len(history)
+        stored = await load_history(session, chat_in.customer_id, conversation_id)
+    # `before` counts what the DATABASE holds: save_messages compares it with the real
+    # count to detect a concurrent write. The model gets only the (trimmed) end of it.
+    before = len(stored)
+    history = trim_history(stored, settings.max_history_chars)
+    shown = len(history)
 
     history.append({"role": "user", "content": chat_in.message})
     ctx = RequestContext(customer_id=chat_in.customer_id, conversation_id=conversation_id)
@@ -120,7 +125,7 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
                 session,
                 chat_in.customer_id,
                 conversation_id,
-                history[before:],
+                history[shown:],
                 expected_count=before,
             )
     except ConversationChanged:
