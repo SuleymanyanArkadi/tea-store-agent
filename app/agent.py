@@ -212,7 +212,18 @@ async def answer(
         response = await client.messages.create(
             model=settings.model,
             max_tokens=1000,
-            system=system_prompt(date.today()),
+            # Two cache breakpoints (measured in lesson 12, see the note):
+            # 1) the end of the system block caches tools + system, which are the same for
+            #    every customer; 2) the automatic one moves to the end of the growing history,
+            #    so the next step of this request and the next message read it from the cache.
+            cache_control={"type": "ephemeral"},
+            system=[
+                {
+                    "type": "text",
+                    "text": system_prompt(date.today()),
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
             tools=TOOLS,
             messages=history,
         )

@@ -138,3 +138,17 @@ def test_a_failing_log_never_breaks_the_answer(monkeypatch):
     ctx = RequestContext(customer_id="tg-usage-1", conversation_id="c1")
     reply = asyncio.run(answer(client, ctx, [{"role": "user", "content": "hi"}]))
     assert reply == "Hello"
+
+
+def test_the_request_asks_for_both_cache_breakpoints():
+    class Spy(FakeClient):
+        async def create(self, **kwargs):
+            self.kwargs = kwargs
+            return await super().create(**kwargs)
+
+    text = SimpleNamespace(type="text", text="Hello")
+    client = Spy([_response("end_turn", [text], inp=10, out=2)])
+    ctx = RequestContext(customer_id="tg-usage-1", conversation_id="c1")
+    asyncio.run(answer(client, ctx, [{"role": "user", "content": "hi"}]))
+    assert client.kwargs["cache_control"] == {"type": "ephemeral"}  # moves with the history
+    assert client.kwargs["system"][-1]["cache_control"] == {"type": "ephemeral"}  # tools + system
