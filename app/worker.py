@@ -61,6 +61,17 @@ async def open_operator_topic(handoff: Handoff) -> int | None:
     return topic.message_thread_id
 
 
+async def ensure_operator_topic(session, handoff: Handoff) -> None:
+    """Give the handoff a topic if it has none yet (and the operator chat can have topics)."""
+    if handoff.operator_thread_id is not None:
+        return
+    thread_id = await open_operator_topic(handoff)
+    if thread_id is not None:
+        handoff.operator_thread_id = thread_id
+        # Saved at once: if the message that follows fails, the retry must reuse this topic.
+        await session.commit()
+
+
 async def handle_notify_operator(payload) -> None:
     async with SessionLocal() as session:
         if "handoff_id" not in payload:
@@ -75,12 +86,7 @@ async def handle_notify_operator(payload) -> None:
             logger.info("handoff %s was already notified, skipping", handoff.id)
             return
 
-        if handoff.operator_thread_id is None:
-            thread_id = await open_operator_topic(handoff)
-            if thread_id is not None:
-                handoff.operator_thread_id = thread_id
-                # Saved at once: if the message below fails, the retry must reuse this topic.
-                await session.commit()
+        await ensure_operator_topic(session, handoff)
 
         if handoff.operator_thread_id is None:
             how_to = f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
@@ -105,8 +111,11 @@ async def handle_forward_to_operator(payload: dict) -> None:
         raise ValueError("forward_to_operator: payload needs handoff_id and text")
     async with SessionLocal() as session:
         handoff = await session.get(Handoff, payload["handoff_id"])
-    if handoff is None:
-        raise ValueError(f"forward_to_operator: handoff {payload['handoff_id']} not found")
+        if handoff is None:
+            raise ValueError(f"forward_to_operator: handoff {payload['handoff_id']} not found")
+        # A handoff opened before the group had Topics (or while the bot lacked the right)
+        # gets its topic now, at the customer's next message.
+        await ensure_operator_topic(session, handoff)
     if handoff.operator_thread_id is None:
         how_to = f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
     else:

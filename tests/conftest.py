@@ -9,3 +9,8 @@ app.config reads the settings. Create the test database once:
 import os
 
 os.environ["DATABASE_URL"] = "postgresql+asyncpg://tea:tea_dev@127.0.0.1:5432/tea_test"
+
+# Tests must never reach the real Telegram, whatever .env holds: a private operator chat means
+# no topics are ever created, and a fake token cannot send anything.
+os.environ["OPERATOR_CHAT_ID"] = "777"
+os.environ["TELEGRAM_BOT_TOKEN"] = "123456:TEST"

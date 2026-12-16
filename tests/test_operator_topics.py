@@ -156,6 +156,27 @@ def test_the_customers_next_message_goes_into_the_same_topic(monkeypatch):
     run(go())
 
 
+def test_an_old_handoff_without_a_topic_gets_one_at_the_customers_next_message(monkeypatch):
+    sent = []
+
+    async def fake_send(text_, thread_id=None):
+        sent.append(thread_id)
+
+    async def fake_open(handoff):
+        return 66
+
+    monkeypatch.setattr(worker, "send_to_operator", fake_send)
+    monkeypatch.setattr(worker, "open_operator_topic", fake_open)
+
+    async def go():
+        hid = await _make()  # no topic yet: it was opened before the group had Topics
+        await worker.handle_forward_to_operator({"handoff_id": hid, "text": "Hello?"})
+        assert sent == [66]
+        assert (await _handoff(hid)).operator_thread_id == 66
+
+    run(go())
+
+
 class FakeBot:
     """Stands in for aiogram's Bot in the worker: records calls, can be made to fail."""
 
