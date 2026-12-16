@@ -6,7 +6,10 @@ other channel. The API keeps history, locks and checks; the bot only says WHO is
 (customer_id = tg-<Telegram user id>, which Telegram vouches for).
 
 Customer commands: /new starts a new conversation, /chats lists them and switches.
-Operator commands (only the operator chat): /reply <id> <text>, /close <id>.
+Operator commands (only in the operator chat): /reply <id> <text>, /close <id>.
+The operator chat may be a group with Topics: each handoff then has its own topic, the operator
+just writes there to answer, and /close (no number) ends the conversation and closes the topic.
+/chatid shows the id of the chat it is written in: use it to fill OPERATOR_CHAT_ID.
 """
 
 import asyncio
@@ -21,6 +24,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.config import settings
+from app.operator import finished_topic_title
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
@@ -112,7 +116,7 @@ def quick_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-@dp.message(CommandStart())
+@dp.message(CommandStart(), F.chat.type == "private")
 async def on_start(message: Message) -> None:
     await message.answer(GREETING, reply_markup=quick_keyboard())
 
@@ -132,6 +136,56 @@ async def on_quick(query: CallbackQuery, http: httpx.AsyncClient) -> None:
     await send_answer(query.message, answer, actions)
 
 
+def is_operator_chat(message: Message) -> bool:
+    """True in the operator chat: the private chat of the operator, or the support group.
+
+    Anyone inside that chat is an operator, so the group must contain only your team.
+    """
+    return settings.operator_chat_id != 0 and message.chat.id == settings.operator_chat_id
+
+
+def in_operator_topic(message: Message) -> bool:
+    """A plain message written inside a topic of the operator group (not the main chat)."""
+    return (
+        is_operator_chat(message)
+        and message.chat.type != "private"
+        and message.message_thread_id is not None
+    )
+
+
+@dp.message(Command("chatid"))
+async def on_chatid(message: Message) -> None:
+    await message.answer(f"This chat's id: {message.chat.id}")
+
+
+async def handoff_of_topic(http: httpx.AsyncClient, thread_id: int) -> dict | None:
+    """The open handoff of a topic; None if the topic has none. Raises httpx.HTTPError."""
+    response = await http.get(
+        f"{settings.api_url}/handoffs/by-thread/{thread_id}",
+        headers={"X-Admin-Key": settings.admin_key},
+    )
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
+async def close_topic(message: Message, handoff: dict) -> None:
+    """Mark the topic done and close it, so the group shows only the conversations in progress."""
+    thread_id = handoff.get("operator_thread_id")
+    if not thread_id:
+        return
+    try:
+        await message.bot.edit_forum_topic(
+            settings.operator_chat_id,
+            thread_id,
+            name=finished_topic_title(handoff["id"], handoff["customer_id"]),
+        )
+        await message.bot.close_forum_topic(settings.operator_chat_id, thread_id)
+    except TelegramAPIError:
+        logger.warning("could not close topic %s", thread_id, exc_info=True)
+
+
 def parse_reply(text: str) -> tuple[int, str] | None:
     """'/reply 82 Hello' -> (82, 'Hello'); None if the command is malformed."""
     parts = text.split(maxsplit=2)
@@ -143,16 +197,35 @@ def parse_reply(text: str) -> tuple[int, str] | None:
 @dp.message(Command("reply"))
 async def on_reply(message: Message, http: httpx.AsyncClient) -> None:
     """The operator answers a handed-over customer: /reply <handoff id> <text>."""
-    # Only the operator. Anyone else gets silence: no hint that this command exists.
-    if message.from_user is None or message.from_user.id != settings.operator_chat_id:
+    # Only the operator chat. Anyone else gets silence: no hint that this command exists.
+    if not is_operator_chat(message):
         return
 
     parsed = parse_reply(message.text or "")
     if parsed is None:
         await message.answer("Usage: /reply <handoff id> <text>")
         return
-    handoff_id, reply_text = parsed
+    await deliver_reply(message, http, *parsed)
 
+
+@dp.message(F.text, ~F.text.startswith("/"), in_operator_topic)
+async def on_operator_topic_text(message: Message, http: httpx.AsyncClient) -> None:
+    """Writing in a handoff topic IS the answer: no command needed."""
+    try:
+        handoff = await handoff_of_topic(http, message.message_thread_id)
+    except httpx.HTTPError:
+        logger.exception("could not look up the topic")
+        await message.answer("The API is not answering, nothing was sent.")
+        return
+    if handoff is None:
+        await message.answer("This topic has no open handoff, nothing was sent.")
+        return
+    await deliver_reply(message, http, handoff["id"], message.text.strip())
+
+
+async def deliver_reply(
+    message: Message, http: httpx.AsyncClient, handoff_id: int, reply_text: str
+) -> None:
     admin = {"X-Admin-Key": settings.admin_key}
     try:
         response = await http.get(f"{settings.api_url}/handoffs/{handoff_id}", headers=admin)
@@ -200,20 +273,40 @@ async def on_reply(message: Message, http: httpx.AsyncClient) -> None:
         logger.exception("could not record the reply of handoff %s", handoff_id)
         await message.answer("Sent, but I could not save it in the history. Do not send it again.")
         return
-    await message.answer(f"Sent. Handoff #{handoff_id} stays open: /close {handoff_id} when done.")
+    if message.message_thread_id is not None:
+        await message.answer("Sent. /close ends the chat.")
+    else:
+        await message.answer(
+            f"Sent. Handoff #{handoff_id} stays open: /close {handoff_id} when done."
+        )
 
 
 @dp.message(Command("close"))
 async def on_close(message: Message, http: httpx.AsyncClient) -> None:
-    """The operator ends the human conversation: /close <handoff id>. The agent is back."""
-    if message.from_user is None or message.from_user.id != settings.operator_chat_id:
+    """The operator ends the human conversation: /close <handoff id>. The agent is back.
+
+    Inside a handoff topic the number is not needed: plain /close closes this topic's handoff.
+    """
+    if not is_operator_chat(message):
         return
 
     parts = (message.text or "").split()
-    if len(parts) != 2 or not parts[1].isdigit():
+    if len(parts) == 1 and message.message_thread_id is not None:
+        try:
+            topic_handoff = await handoff_of_topic(http, message.message_thread_id)
+        except httpx.HTTPError:
+            logger.exception("could not look up the topic")
+            await message.answer("The API is not answering, nothing was closed.")
+            return
+        if topic_handoff is None:
+            await message.answer("This topic has no open handoff.")
+            return
+        handoff_id = topic_handoff["id"]
+    elif len(parts) == 2 and parts[1].isdigit():
+        handoff_id = int(parts[1])
+    else:
         await message.answer("Usage: /close <handoff id>")
         return
-    handoff_id = int(parts[1])
 
     try:
         response = await http.post(
@@ -242,12 +335,13 @@ async def on_close(message: Message, http: httpx.AsyncClient) -> None:
         except TelegramAPIError:
             logger.exception("could not tell the customer of handoff %s", handoff_id)
     await message.answer(f"Handoff #{handoff_id} is closed.")
+    await close_topic(message, response.json())
 
 
 API_KEY_HEADER = "X-API-Key"
 
 
-@dp.message(Command("new"))
+@dp.message(Command("new"), F.chat.type == "private")
 async def on_new(message: Message, http: httpx.AsyncClient) -> None:
     """Start a fresh conversation: the agent will not see the old messages."""
     customer_id = f"tg-{message.from_user.id}"
@@ -279,7 +373,7 @@ def chats_keyboard(data: dict) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-@dp.message(Command("chats"))
+@dp.message(Command("chats"), F.chat.type == "private")
 async def on_chats(message: Message, http: httpx.AsyncClient) -> None:
     customer_id = f"tg-{message.from_user.id}"
     try:
@@ -382,7 +476,7 @@ async def on_decline(query: CallbackQuery, http: httpx.AsyncClient) -> None:
     await _answer_action(query, http, "decline")
 
 
-@dp.message(F.text)
+@dp.message(F.text, F.chat.type == "private")
 async def on_text(message: Message, http: httpx.AsyncClient) -> None:
     logger.info(f"from_user.id={message.from_user.id}  chat.id={message.chat.id}")
     await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)  # "typing..."
@@ -393,7 +487,7 @@ async def on_text(message: Message, http: httpx.AsyncClient) -> None:
     await send_answer(message, answer, actions)
 
 
-@dp.message()
+@dp.message(F.chat.type == "private")
 async def on_other(message: Message) -> None:
     await message.answer("I can only read text messages for now.")
 

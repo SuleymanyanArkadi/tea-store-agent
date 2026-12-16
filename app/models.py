@@ -69,6 +69,8 @@ class Handoff(Base):
     status: Mapped[str] = mapped_column(server_default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When the operator chat is a forum group, every handoff gets its own topic (this id).
+    operator_thread_id: Mapped[int | None] = mapped_column(nullable=True)
 
     __table_args__ = (
         Index(

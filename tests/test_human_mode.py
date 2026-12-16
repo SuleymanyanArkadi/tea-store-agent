@@ -158,7 +158,7 @@ def test_a_forgotten_handoff_expires_and_the_agent_comes_back(monkeypatch):
 def test_the_operator_sees_the_customers_message_with_the_commands(monkeypatch):
     sent = []
 
-    async def fake_send(text_: str) -> None:
+    async def fake_send(text_: str, thread_id=None) -> None:
         sent.append(text_)
 
     monkeypatch.setattr("app.worker.send_to_operator", fake_send)

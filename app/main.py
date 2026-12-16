@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 
 from anthropic import AsyncAnthropic
 from fastapi import Depends, FastAPI, Header, HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.actions import (
@@ -194,7 +195,22 @@ def _handoff_out(handoff: Handoff) -> dict:
         "conversation_id": handoff.conversation_id,
         "reason": handoff.reason,
         "status": handoff.status,
+        "operator_thread_id": handoff.operator_thread_id,
     }
+
+
+@app.get("/handoffs/by-thread/{thread_id}", dependencies=[Depends(require_admin_key)])
+async def get_handoff_by_thread_endpoint(
+    thread_id: int, session: AsyncSession = Depends(get_session)
+) -> dict:
+    """The OPEN handoff that has this topic in the operator group (the bot's topic -> handoff)."""
+    result = await session.execute(
+        select(Handoff).where(Handoff.operator_thread_id == thread_id, Handoff.status == "open")
+    )
+    handoff = result.scalars().first()
+    if handoff is None:
+        raise HTTPException(404, "No open handoff in this topic")
+    return _handoff_out(handoff)
 
 
 @app.get("/handoffs/{handoff_id}", dependencies=[Depends(require_admin_key)])

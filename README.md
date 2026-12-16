@@ -17,8 +17,9 @@ what is sold.
   only see their own orders: identity comes from Telegram, never from the message text.
 - **Cancels orders safely.** The model can only *request* a cancellation. Nothing happens until
   the customer presses a "Yes, cancel" button, so a prompt injection cannot cancel anything.
-- **Hands over to a human.** The operator gets a Telegram notification, replies with `/reply`,
-  and closes the case with `/close`. While a human is on the case the agent stays silent.
+- **Hands over to a human.** Your team gets a notification in a Telegram group and answers by
+  just writing there; `/close` ends the case. While a human is on the case the agent stays
+  silent. In a group with Topics every case gets its own topic, so the group stays tidy.
 - **Keeps several conversations per customer** (`/new`, `/chats`), with quick-question buttons.
 - **Controls its cost.** Every model call is logged with tokens and price, prompts are cached,
   long histories are trimmed, and each customer has a daily message limit.
@@ -87,10 +88,26 @@ All settings are environment variables (`.env`):
 | `API_KEY` | Key clients of the API send in `X-API-Key` |
 | `ADMIN_KEY` | Key for admin endpoints (documents, handoffs); the bot does not use it |
 | `TELEGRAM_BOT_TOKEN` | From @BotFather |
-| `OPERATOR_CHAT_ID` | Telegram chat that receives handoff notifications |
+| `OPERATOR_CHAT_ID` | Telegram chat that receives handoffs: your user id, or a support group's id (negative, see below) |
 | `DAILY_MESSAGE_LIMIT` | Messages per customer per UTC day, `0` = no limit (default 30) |
 | `MAX_HISTORY_CHARS` | How much of a long conversation the model sees (default 60000) |
 | `DEMO_CUSTOMER_ID` | Customer who owns the demo orders, `tg-<telegram id>` |
+
+## Operator group (recommended)
+
+Handoffs can go to your own chat, but a group scales to a team and keeps every case apart:
+
+1. Create a private Telegram group, add your teammates and the bot.
+2. In the group settings turn **Topics** on, and make the bot an **admin** with the right to
+   *Manage topics* (it also needs admin rights to see the team's messages).
+3. Write `/chatid` in the group: the bot answers with its id (a negative number). Put it in
+   `.env` as `OPERATOR_CHAT_ID=-100...` and run `docker compose up -d`.
+
+Now every customer who asks for a human gets a topic named `#82 tg-100`. Anyone in the group
+answers by writing in the topic (no command needed); the customer's next messages appear there
+too. `/close` in the topic ends the case, hands the customer back to the bot and closes the
+topic (shown as done). Without Topics the group still works: use `/reply <number> <text>` and
+`/close <number>`. Everyone in the group can answer, so keep it to your team.
 
 ## Using it with your own shop
 
@@ -153,7 +170,8 @@ Tests (166) use a separate database, `tea_test`; the setup is described at the t
 
 ## Known limitations
 
-- One operator receives all handoffs.
+- Handoffs have no assignment: everyone in the operator group sees all of them (no "who takes
+  this one"). Topics left open for 24 hours are not closed automatically.
 - The catalog is stored as documents, so prices and stock are not calculated (a question like
   "the cheapest green tea" is not answered reliably). A real shop should expose a product
   table to the agent.

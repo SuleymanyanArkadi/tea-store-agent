@@ -88,7 +88,7 @@ def test_duplicate_handoff_creates_no_second_job():
 def test_notify_marks_the_handoff_and_a_repeat_does_not_notify_again(monkeypatch):
     sent = []
 
-    async def fake_send(text: str) -> None:
+    async def fake_send(text: str, thread_id=None) -> None:
         sent.append(text)
 
     # The handler looks up `send_to_operator` in app.worker when it runs, so we replace it there.
@@ -108,7 +108,7 @@ def test_notify_marks_the_handoff_and_a_repeat_does_not_notify_again(monkeypatch
 
 
 def test_failed_send_is_an_error_and_the_handoff_stays_unnotified(monkeypatch):
-    async def broken_send(text: str) -> None:
+    async def broken_send(text: str, thread_id=None) -> None:
         raise RuntimeError("telegram down")
 
     monkeypatch.setattr("app.worker.send_to_operator", broken_send)

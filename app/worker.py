@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from sqlalchemy import func
 
 from app.config import settings
@@ -11,6 +12,7 @@ from app.db import SessionLocal
 from app.jobs import claim_next, mark_done, mark_failed, requeue_stuck
 from app.knowledge import ingest_document
 from app.models import Handoff
+from app.operator import topic_title
 
 logger = logging.getLogger(__name__)
 
@@ -21,13 +23,42 @@ async def handle_echo(payload: dict) -> None:
     logger.info("Echo: %s", payload.get("message"))
 
 
-async def send_to_operator(text: str) -> None:
-    """Send a plain-text Telegram message to the operator chat."""
+async def send_to_operator(text: str, thread_id: int | None = None) -> None:
+    """Send a plain-text Telegram message to the operator chat (into a topic if given)."""
     if not settings.telegram_bot_token or settings.operator_chat_id == 0:
         raise RuntimeError("TELEGRAM_BOT_TOKEN or OPERATOR_CHAT_ID is not set in .env")
 
     async with Bot(settings.telegram_bot_token) as bot:
-        await bot.send_message(settings.operator_chat_id, text)
+        try:
+            await bot.send_message(settings.operator_chat_id, text, message_thread_id=thread_id)
+        except TelegramBadRequest as e:
+            if thread_id is None or "thread" not in str(e).lower():
+                raise
+            # Somebody deleted the topic: the message must not be lost, so it goes to the group.
+            logger.warning("topic %s is gone, writing to the main chat", thread_id)
+            await bot.send_message(settings.operator_chat_id, text)
+
+
+async def open_operator_topic(handoff: Handoff) -> int | None:
+    """In a group with Topics: create one topic for this handoff, return its id.
+
+    Returns None (plain messages into the chat) when the operator chat is private, is a group
+    without Topics, or the bot may not create topics: handoffs must still reach the operator.
+    """
+    if settings.operator_chat_id >= 0:  # private chats have positive ids, groups negative
+        return None
+    async with Bot(settings.telegram_bot_token) as bot:
+        try:
+            chat = await bot.get_chat(settings.operator_chat_id)
+            if not chat.is_forum:
+                return None
+            topic = await bot.create_forum_topic(
+                settings.operator_chat_id, topic_title(handoff.id, handoff.customer_id)
+            )
+        except TelegramAPIError:
+            logger.warning("cannot create a topic for handoff %s", handoff.id, exc_info=True)
+            return None
+    return topic.message_thread_id
 
 
 async def handle_notify_operator(payload) -> None:
@@ -44,13 +75,23 @@ async def handle_notify_operator(payload) -> None:
             logger.info("handoff %s was already notified, skipping", handoff.id)
             return
 
+        if handoff.operator_thread_id is None:
+            thread_id = await open_operator_topic(handoff)
+            if thread_id is not None:
+                handoff.operator_thread_id = thread_id
+                # Saved at once: if the message below fails, the retry must reuse this topic.
+                await session.commit()
+
+        if handoff.operator_thread_id is None:
+            how_to = f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
+        else:
+            how_to = "Write your answer here and the customer gets it. /close ends the chat."
         text = (
             f"New handoff #{handoff.id}\nCustomer: {handoff.customer_id}\n"
-            f"Reason: {handoff.reason}\n\n"
-            f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
+            f"Reason: {handoff.reason}\n\n{how_to}"
         )
 
-        await send_to_operator(text)
+        await send_to_operator(text, thread_id=handoff.operator_thread_id)
 
         # Mark AFTER sending: a crash in between gives a duplicate, never a lost message.
         handoff.notified_at = func.now()
@@ -66,9 +107,14 @@ async def handle_forward_to_operator(payload: dict) -> None:
         handoff = await session.get(Handoff, payload["handoff_id"])
     if handoff is None:
         raise ValueError(f"forward_to_operator: handoff {payload['handoff_id']} not found")
+    if handoff.operator_thread_id is None:
+        how_to = f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
+    else:
+        how_to = "Write your answer here. /close ends the chat."
     await send_to_operator(
         f"Handoff #{handoff.id}, customer {handoff.customer_id} writes:\n{payload['text']}\n\n"
-        f"Reply: /reply {handoff.id} <text>   Close: /close {handoff.id}"
+        f"{how_to}",
+        thread_id=handoff.operator_thread_id,
     )
 
 

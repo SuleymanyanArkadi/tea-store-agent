@@ -152,6 +152,8 @@ def _message(text_, user_id=OPERATOR):
     return SimpleNamespace(
         text=text_,
         from_user=SimpleNamespace(id=user_id),
+        chat=SimpleNamespace(id=user_id, type="private"),  # a private chat id equals the user id
+        message_thread_id=None,
         answer=AsyncMock(),
         bot=SimpleNamespace(send_message=AsyncMock()),
     )
