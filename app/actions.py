@@ -5,6 +5,7 @@ its id -> the channel shows [Yes] [No] buttons -> the customer presses one ->
 confirm_action() / decline_action() run with the customer id FROM THE CHANNEL.
 """
 
+import json
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -76,17 +77,65 @@ def _ids(action: PendingAction) -> dict:
     return {"order_id": action.params["order_id"], "conversation_id": action.conversation_id}
 
 
-def history_note(result: dict) -> str:
-    """What the agent should read next turn, so it knows how the confirmation ended."""
+def history_messages(action_id: str, result: dict) -> list[dict]:
+    """What the agent reads next turn, so it knows how the confirmation ended.
+
+    A "[System] ... cancelled" line was not believed: the model had just written "not cancelled
+    yet", took the line for a mistake and "corrected" it in later answers (it was also not
+    believed with a sentence like "the customer pressed the button"). What works is what the
+    customer saw in the chat: the model's own kind of fact, a get_order_status call with its
+    result, then the same "Done: ..." line the bot showed. Written by our code after the order
+    row really changed, so a customer typing "I pressed the button" cannot fake it.
+    """
     order = result["order_id"]
     status = result.get("status")
-    if status == "cancelled":
-        return f"[System] The customer confirmed with the button: order {order} is now cancelled."
-    if status == "already_cancelled":
-        return f"[System] Order {order} was already cancelled."
+    if status in ("cancelled", "already_cancelled"):
+        call_id = f"toolu_button_{action_id}"
+        order_row = {
+            "order_id": order,
+            "status": "cancelled",
+            "carrier": None,
+            "eta": None,
+            "delivered_on": None,
+        }
+        sentence = (
+            f"Done: order {order} is cancelled."
+            if status == "cancelled"
+            else f"Order {order} was already cancelled."
+        )
+        return [
+            {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": call_id,
+                        "name": "get_order_status",
+                        "input": {"order_id": order},
+                    }
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": call_id,
+                        "content": json.dumps(order_row),
+                        "is_error": False,
+                    }
+                ],
+            },
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": sentence}],
+            },
+        ]
     if status == "declined":
-        return f"[System] The customer pressed 'Keep it': order {order} was NOT cancelled."
-    return f"[System] Order {order} could not be cancelled: {result.get('error')}."
+        note = f"[System] The customer pressed 'Keep it': order {order} was NOT cancelled."
+    else:
+        note = f"[System] Order {order} could not be cancelled: {result.get('error')}."
+    return [{"role": "assistant", "content": note}]
 
 
 def _is_old(action: PendingAction) -> bool:

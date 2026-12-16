@@ -214,7 +214,14 @@ def test_confirm_endpoint_cancels_and_tells_the_agent_what_happened():
             rows = await s.execute(select(Message).where(Message.customer_id == ME))
             return [m.content for m in rows.scalars()]
 
-    assert any("now cancelled" in c for c in run(notes()))
+    saved = run(notes())
+    # recorded like the model's own check: a get_order_status call, its result, one sentence
+    call = saved[0][0]
+    result = saved[1][0]
+    assert call["type"] == "tool_use" and call["name"] == "get_order_status"
+    assert result["type"] == "tool_result" and result["tool_use_id"] == call["id"]
+    assert '"status": "cancelled"' in result["content"]
+    assert saved[2][0]["text"] == "Done: order TA-1 is cancelled."
 
 
 def test_confirm_endpoint_hides_other_customers_actions():

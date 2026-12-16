@@ -15,7 +15,7 @@ from app.actions import (
     ActionNotPending,
     confirm_action,
     decline_action,
-    history_note,
+    history_messages,
 )
 from app.agent import RequestContext, answer
 from app.config import settings
@@ -147,7 +147,7 @@ async def _finish_action(action_id: str, customer_id: str, run) -> ActionResultO
             session,
             customer_id,
             result["conversation_id"],
-            [{"role": "assistant", "content": history_note(result)}],
+            history_messages(action_id, result),
         )
     failed = "error" in result
     return ActionResultOut(
