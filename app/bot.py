@@ -24,7 +24,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.config import settings
-from app.operator import finished_topic_title
+from app.operator import CLOSED_MESSAGE, finished_topic_title, support_message
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
@@ -250,7 +250,9 @@ async def deliver_reply(
     customer_chat = int(handoff["customer_id"].removeprefix("tg-"))
     try:
         await message.bot.send_message(
-            customer_chat, f"Message from our support team:\n\n{reply_text}"
+            customer_chat,
+            support_message(reply_text, settings.shop_name),
+            parse_mode="HTML",
         )
     except TelegramAPIError:
         logger.exception("could not send the reply of handoff %s", handoff_id)
@@ -330,7 +332,8 @@ async def on_close(message: Message, http: httpx.AsyncClient) -> None:
         try:
             await message.bot.send_message(
                 int(customer_id.removeprefix("tg-")),
-                "Our support conversation is closed. I'm the assistant again, ask me anything.",
+                CLOSED_MESSAGE,
+                reply_markup=quick_keyboard(),
             )
         except TelegramAPIError:
             logger.exception("could not tell the customer of handoff %s", handoff_id)

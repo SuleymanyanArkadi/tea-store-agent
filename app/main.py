@@ -54,7 +54,7 @@ from app.schemas import (
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 app = FastAPI(title="Tea store agent")
 
-HUMAN_MODE_ANSWER = "Your message was passed to our support team. They will reply here."
+HUMAN_MODE_ANSWER = "\U0001f4e8 Your message is with our support team. They will reply here."
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:

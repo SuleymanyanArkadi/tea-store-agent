@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     max_history_chars: int = 60_000
     telegram_bot_token: str = ""  # from @BotFather
     operator_chat_id: int = 0  # the Telegram chat where handoffs are sent
+    shop_name: str = "Leaf & Cup"  # shown to customers above a human reply
     api_url: str = "http://127.0.0.1:8000"  # the bot talks to our API, like any other client
 
 

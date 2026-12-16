@@ -399,3 +399,23 @@ def test_a_message_in_the_operator_group_main_chat_never_reaches_the_agent():
 def test_a_private_message_still_reaches_the_agent():
     _, api_calls = _feed(_update(42, "private", "Where is my order?", user_id=42))
     assert api_calls == ["/chat"]
+
+
+def test_a_human_reply_has_a_header_and_the_operators_text_cannot_break_the_message():
+    from app.operator import support_message
+
+    shown = support_message("Tea <b>&</b> more", "Leaf & Cup")
+    assert shown.startswith("\U0001f4ac <b>Leaf &amp; Cup support</b>")
+    assert "Tea &lt;b&gt;&amp;&lt;/b&gt; more" in shown  # typed tags are shown, not obeyed
+
+
+def test_the_reply_is_sent_as_html_and_closing_shows_the_quick_buttons():
+    hid = run(_make("tg-555"))
+    run(_set_thread(hid, 41))
+    reply = _msg("Your tea is on its way", thread=41)
+    _call(bot.on_operator_topic_text, reply)
+    assert reply.bot.send_message.await_args.kwargs["parse_mode"] == "HTML"
+    closing = _msg("/close", thread=41)
+    _call(bot.on_close, closing)
+    kwargs = closing.bot.send_message.await_args.kwargs
+    assert kwargs["reply_markup"] is not None  # the customer gets the buttons back

@@ -6,6 +6,19 @@ by just writing in the topic, and /close ends the conversation and closes the to
 stays tidy however many customers ask for a human.
 """
 
+import html
+
+CLOSED_MESSAGE = "\u2705 Chat with our team is closed. I'm the assistant again: ask me anything."
+
+
+def support_message(text: str, shop_name: str) -> str:
+    """What the customer sees when a human answers: a bold header, then the text.
+
+    Sent with parse_mode=HTML, so everything the operator typed is escaped: a "<b>" or an "&"
+    in the answer is shown as typed and can never break the message.
+    """
+    return f"\U0001f4ac <b>{html.escape(shop_name)} support</b>\n\n{html.escape(text)}"
+
 
 def topic_title(handoff_id: int, customer_id: str) -> str:
     return f"#{handoff_id} {customer_id}"[:128]  # Telegram allows 128 characters
