@@ -1,6 +1,7 @@
 """Trimming the history the model sees. The database must keep everything."""
 
 import asyncio
+from itertools import pairwise
 
 import httpx
 import pytest
@@ -18,8 +19,14 @@ def turn(i: int, size: int = 100) -> list[dict]:
     """One customer turn with a tool call, like a real one: 4 messages."""
     return [
         {"role": "user", "content": f"question {i}"},
-        {"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "x", "input": {}}]},
-        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "r" * size}]},
+        {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": f"t{i}", "name": "x", "input": {}}],
+        },
+        {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "r" * size}],
+        },
         {"role": "assistant", "content": f"answer {i}"},
     ]
 
@@ -73,7 +80,7 @@ def test_the_start_moves_rarely_so_the_cache_prefix_stays_the_same():
     for n in range(1, len(full) + 1):
         history = full[:n]
         cuts.append(n - len(trim_history(history, max_chars=6000)))
-    changes = sum(1 for a, b in zip(cuts, cuts[1:]) if a != b)
+    changes = sum(1 for a, b in pairwise(cuts) if a != b)
     active = sum(1 for c in cuts if c > 0)
     assert cuts == sorted(cuts)  # the start never moves back
     assert active > 100  # trimming was really working for most of the growth
@@ -144,7 +151,9 @@ def test_chat_trims_what_the_model_sees_but_stores_everything(monkeypatch):
             )
         async with SessionLocal() as s:
             stored = (
-                await s.execute(select(func.count()).select_from(Message).where(Message.customer_id == ME))
+                await s.execute(
+                    select(func.count()).select_from(Message).where(Message.customer_id == ME)
+                )
             ).scalar_one()
         return response, stored
 

@@ -5,7 +5,7 @@ so these tests never skip and never touch other data.
 """
 
 import asyncio
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest

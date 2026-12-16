@@ -60,7 +60,9 @@ async def _chunks() -> int:
     async with SessionLocal() as s:
         return (
             await s.execute(
-                select(func.count()).select_from(KnowledgeChunk).where(KnowledgeChunk.source == SOURCE)
+                select(func.count())
+                .select_from(KnowledgeChunk)
+                .where(KnowledgeChunk.source == SOURCE)
             )
         ).scalar_one()
 
@@ -71,8 +73,12 @@ def test_no_key_and_the_bot_key_are_refused():
             body = {"filename": SOURCE, "content": DOC}
             assert (await c.post("/documents", json=body)).status_code == 401
             # the key the Telegram bot has must NOT open document management
-            assert (await c.post("/documents", json=body, headers={"X-API-Key": "test-bot"})).status_code == 401
-            assert (await c.post("/documents", json=body, headers={"X-Admin-Key": "wrong"})).status_code == 401
+            assert (
+                await c.post("/documents", json=body, headers={"X-API-Key": "test-bot"})
+            ).status_code == 401
+            assert (
+                await c.post("/documents", json=body, headers={"X-Admin-Key": "wrong"})
+            ).status_code == 401
             assert (await c.get("/jobs/1")).status_code == 401
 
     run(go())
@@ -83,7 +89,9 @@ def test_empty_admin_key_in_settings_closes_the_door(monkeypatch):
 
     async def go():
         async with api() as c:
-            r = await c.post("/documents", json={"filename": SOURCE, "content": DOC}, headers={"X-Admin-Key": ""})
+            r = await c.post(
+                "/documents", json={"filename": SOURCE, "content": DOC}, headers={"X-Admin-Key": ""}
+            )
             assert r.status_code == 401
 
     run(go())
@@ -95,7 +103,9 @@ def test_empty_admin_key_in_settings_closes_the_door(monkeypatch):
 def test_bad_filenames_are_rejected(filename):
     async def go():
         async with api() as c:
-            r = await c.post("/documents", json={"filename": filename, "content": DOC}, headers=ADMIN)
+            r = await c.post(
+                "/documents", json={"filename": filename, "content": DOC}, headers=ADMIN
+            )
             assert r.status_code == 422
 
     run(go())
@@ -105,7 +115,9 @@ def test_empty_and_huge_content_are_rejected():
     async def go():
         async with api() as c:
             for content in ("", "x" * 100_001):
-                r = await c.post("/documents", json={"filename": SOURCE, "content": content}, headers=ADMIN)
+                r = await c.post(
+                    "/documents", json={"filename": SOURCE, "content": content}, headers=ADMIN
+                )
                 assert r.status_code == 422
 
     run(go())

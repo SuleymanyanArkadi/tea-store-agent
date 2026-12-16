@@ -40,20 +40,21 @@ async def one_request(func) -> dict:
 
 async def main() -> None:
     func = cancel_without_lock if "--no-lock" in sys.argv else cancel_order
-    async with SessionLocal() as session:
-        async with session.begin():
-            await session.execute(delete(Order).where(Order.id == ORDER_ID))
-            session.add(Order(id=ORDER_ID, customer_id=CUSTOMER, status="processing"))
+    async with SessionLocal() as session, session.begin():
+        await session.execute(delete(Order).where(Order.id == ORDER_ID))
+        session.add(Order(id=ORDER_ID, customer_id=CUSTOMER, status="processing"))
     try:
         results = await asyncio.gather(one_request(func), one_request(func))
         print("results:", results)
         cancelled = [r for r in results if r.get("status") == "cancelled"]
-        print("OK: exactly one real cancellation" if len(cancelled) == 1
-              else f"BUG: {len(cancelled)} requests think they cancelled the order")
+        print(
+            "OK: exactly one real cancellation"
+            if len(cancelled) == 1
+            else f"BUG: {len(cancelled)} requests think they cancelled the order"
+        )
     finally:
-        async with SessionLocal() as session:
-            async with session.begin():
-                await session.execute(delete(Order).where(Order.id == ORDER_ID))
+        async with SessionLocal() as session, session.begin():
+            await session.execute(delete(Order).where(Order.id == ORDER_ID))
 
 
 asyncio.run(main())

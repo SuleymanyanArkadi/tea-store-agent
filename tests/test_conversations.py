@@ -156,7 +156,9 @@ def test_a_customer_cannot_switch_to_somebody_elses_conversation():
 def test_the_conversation_endpoints_need_the_api_key():
     async def go():
         async with _client() as c:
-            assert (await c.get("/conversations", params={"customer_id": "tg-1"})).status_code == 401
+            assert (
+                await c.get("/conversations", params={"customer_id": "tg-1"})
+            ).status_code == 401
             assert (await c.post("/conversations", json={"customer_id": "tg-1"})).status_code == 401
             body = {"customer_id": "tg-1", "conversation_id": "x"}
             assert (await c.put("/conversations/active", json=body)).status_code == 401

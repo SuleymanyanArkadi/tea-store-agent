@@ -10,7 +10,8 @@ import pytest
 from sqlalchemy import delete, select, text
 
 from app.db import SessionLocal, engine
-from app.jobs import claim_next, enqueue as _enqueue, mark_done, mark_failed, requeue_stuck
+from app.jobs import claim_next, mark_done, mark_failed, requeue_stuck
+from app.jobs import enqueue as _enqueue
 from app.models import Job
 
 
@@ -239,7 +240,9 @@ def test_each_failure_waits_longer_than_the_one_before():
                 waits.append(
                     (
                         await s.execute(
-                            text("SELECT extract(epoch FROM run_after - now()) FROM jobs WHERE id = :i"),
+                            text(
+                                "SELECT extract(epoch FROM run_after - now()) FROM jobs WHERE id = :i"
+                            ),
                             {"i": job_id},
                         )
                     ).scalar_one()
@@ -263,4 +266,3 @@ def test_a_waiting_job_does_not_block_the_jobs_behind_it():
             assert job is not None and job.id == second
 
     run(go())
-

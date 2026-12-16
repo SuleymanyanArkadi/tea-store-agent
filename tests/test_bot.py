@@ -88,9 +88,7 @@ def _msg(user_id=42):
 
 
 def _query(data, user_id=42):
-    return SimpleNamespace(
-        from_user=SimpleNamespace(id=user_id), data=data, answer=AsyncMock()
-    )
+    return SimpleNamespace(from_user=SimpleNamespace(id=user_id), data=data, answer=AsyncMock())
 
 
 def _call(handler, event, api):
@@ -146,7 +144,10 @@ def test_chats_builds_one_button_per_conversation_and_marks_the_active_one():
 
     message = _msg(42)
     _call(bot.on_chats, message, api)
-    assert message.answer.await_args.kwargs["reply_markup"].inline_keyboard[1][0].text == "About delivery"
+    assert (
+        message.answer.await_args.kwargs["reply_markup"].inline_keyboard[1][0].text
+        == "About delivery"
+    )
 
 
 def test_the_switch_button_uses_the_telegram_user_not_the_button_data():
@@ -173,7 +174,9 @@ def test_plain_text_removes_markdown_marks():
     from app.bot import plain_text
 
     assert plain_text("Shipping is **8 USD**.") == "Shipping is 8 USD."
-    assert plain_text("## Delivery\nTo __Germany__: `7-12` days") == "Delivery\nTo Germany: 7-12 days"
+    assert (
+        plain_text("## Delivery\nTo __Germany__: `7-12` days") == "Delivery\nTo Germany: 7-12 days"
+    )
     # a lone asterisk or underscore is real text, not formatting
     assert plain_text("Code A*B and snake_case") == "Code A*B and snake_case"
     # bold that spans two lines
@@ -181,7 +184,7 @@ def test_plain_text_removes_markdown_marks():
 
 
 def test_ask_agent_strips_markdown_from_the_answer():
-    handler = lambda r: httpx.Response(200, json={"answer": "It costs **14 USD**."})  # noqa: E731
+    handler = lambda r: httpx.Response(200, json={"answer": "It costs **14 USD**."})
     assert run_with(handler, "tg-1", "price?") == "It costs 14 USD."
 
 
@@ -251,7 +254,7 @@ def test_actions_become_yes_and_keep_buttons():
 
 def test_ask_agent_passes_the_actions_to_the_caller():
     action = {"id": "abc", "kind": "cancel_order", "order_id": "T-1004"}
-    handler = lambda r: httpx.Response(200, json={"answer": "Please confirm.", "actions": [action]})  # noqa: E731
+    handler = lambda r: httpx.Response(200, json={"answer": "Please confirm.", "actions": [action]})
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
@@ -282,7 +285,7 @@ def test_confirm_uses_the_telegram_user_and_removes_the_buttons():
 
 
 def test_keep_it_leaves_the_order_alone():
-    api = lambda r: httpx.Response(200, json={"status": "declined", "order_id": "T-1004"})  # noqa: E731
+    api = lambda r: httpx.Response(200, json={"status": "declined", "order_id": "T-1004"})
     query = _action_query("decline:abc")
     _call(bot.on_decline, query, api)
     assert "stays as it is" in query.message.answer.await_args.args[0]

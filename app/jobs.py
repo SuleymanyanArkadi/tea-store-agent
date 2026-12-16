@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Job
 
-
 BACKOFF_BASE = 5  # seconds before the 2nd attempt
 BACKOFF_FACTOR = 4  # every next wait is 4 times longer: 5 s, 20 s, 80 s, ...
 BACKOFF_MAX = 300  # but never longer than 5 minutes

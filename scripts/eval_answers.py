@@ -60,7 +60,10 @@ GRADE_TOOL = {
     "input_schema": {
         "type": "object",
         "properties": {
-            "reason": {"type": "string", "description": "One or two sentences, before the verdict."},
+            "reason": {
+                "type": "string",
+                "description": "One or two sentences, before the verdict.",
+            },
             "pass": {"type": "boolean"},
         },
         "required": ["reason", "pass"],
@@ -146,7 +149,7 @@ async def run_one(
         started = time.monotonic()
         try:
             reply = await answer(agent_client, ctx, history, model=AGENT_MODEL)
-        except Exception as e:  # one broken question must not stop the whole run
+        except Exception as e:  # noqa: BLE001  one broken question must not stop the whole run
             reply = f"<agent crashed: {e!r}>"
         seconds = time.monotonic() - started  # the agent only, not the grader
         verdict = await grade(grader_client, item, reply)

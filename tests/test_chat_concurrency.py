@@ -61,8 +61,12 @@ def _post(client, customer, conversation, message):
 
 def test_two_simultaneous_messages_one_is_answered_the_other_gets_409():
     async def go():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
-            r1, r2 = await asyncio.gather(_post(c, "tg-100", "x", "first"), _post(c, "tg-100", "x", "second"))
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t"
+        ) as c:
+            r1, r2 = await asyncio.gather(
+                _post(c, "tg-100", "x", "first"), _post(c, "tg-100", "x", "second")
+            )
         assert sorted([r1.status_code, r2.status_code]) == [200, 409]
         async with SessionLocal() as s:
             n = (await s.execute(text("SELECT count(*) FROM messages"))).scalar_one()
@@ -73,9 +77,13 @@ def test_two_simultaneous_messages_one_is_answered_the_other_gets_409():
 
 def test_different_conversations_do_not_block_each_other():
     async def go():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t"
+        ) as c:
             r1, r2, r3 = await asyncio.gather(
-                _post(c, "tg-100", "x", "a"), _post(c, "tg-100", "y", "b"), _post(c, "tg-200", "x", "c")
+                _post(c, "tg-100", "x", "a"),
+                _post(c, "tg-100", "y", "b"),
+                _post(c, "tg-200", "x", "c"),
             )
         assert [r1.status_code, r2.status_code, r3.status_code] == [200, 200, 200]
 
@@ -84,7 +92,9 @@ def test_different_conversations_do_not_block_each_other():
 
 def test_sequential_messages_in_one_conversation_work():
     async def go():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t"
+        ) as c:
             assert (await _post(c, "tg-100", "x", "one")).status_code == 200
             assert (await _post(c, "tg-100", "x", "two")).status_code == 200
 

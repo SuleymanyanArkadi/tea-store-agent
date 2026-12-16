@@ -19,7 +19,9 @@ async def count_by_status(session: AsyncSession) -> dict[str, int]:
 async def _cancel_locked(session: AsyncSession, order_id: str, customer_id: str) -> dict:
     """Cancel inside a transaction the CALLER has opened. Locks the order row first."""
     order = await session.execute(
-        select(Order).where(Order.id == order_id, Order.customer_id == customer_id).with_for_update()
+        select(Order)
+        .where(Order.id == order_id, Order.customer_id == customer_id)
+        .with_for_update()
     )
     order = order.scalar_one_or_none()
 

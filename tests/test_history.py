@@ -64,7 +64,12 @@ TURN = [
     {
         "role": "user",
         "content": [
-            {"type": "tool_result", "tool_use_id": "toolu_1", "content": '{"status": "shipped"}', "is_error": False}
+            {
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "content": '{"status": "shipped"}',
+                "is_error": False,
+            }
         ],
     },
     {"role": "assistant", "content": [TextBlock(text="It has shipped.", type="text")]},
@@ -111,7 +116,9 @@ def test_saving_in_two_steps_keeps_the_order():
 def test_customers_and_conversations_do_not_see_each_other():
     async def go():
         await _save("tg-100", "c1", [{"role": "user", "content": "mine"}])
-        await _save("tg-200", "c1", [{"role": "user", "content": "someone else, same conversation id"}])
+        await _save(
+            "tg-200", "c1", [{"role": "user", "content": "someone else, same conversation id"}]
+        )
         await _save("tg-100", "c2", [{"role": "user", "content": "other conversation"}])
         assert [m["content"] for m in await _load("tg-100", "c1")] == ["mine"]
         assert [m["content"] for m in await _load("tg-200", "c1")] == [
@@ -163,7 +170,9 @@ def test_second_writer_with_a_stale_view_is_refused_and_saves_nothing():
             await save_messages(s, "tg-100", "r", _turn(tag), expected_count=0)
 
     async def go():
-        results = await asyncio.gather(save_expecting("A"), save_expecting("B"), return_exceptions=True)
+        results = await asyncio.gather(
+            save_expecting("A"), save_expecting("B"), return_exceptions=True
+        )
         refused = [r for r in results if isinstance(r, ConversationChanged)]
         assert len(refused) == 1 and results.count(None) == 1  # exactly one winner
         assert len(await _load("tg-100", "r")) == 4  # the loser saved nothing, not even half

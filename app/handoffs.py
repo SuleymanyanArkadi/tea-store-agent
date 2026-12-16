@@ -4,8 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.jobs import enqueue
 from app.history import save_messages
+from app.jobs import enqueue
 from app.models import Handoff, Message
 
 

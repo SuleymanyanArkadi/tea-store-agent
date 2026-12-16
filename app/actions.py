@@ -6,7 +6,7 @@ confirm_action() / decline_action() run with the customer id FROM THE CHANNEL.
 """
 
 import secrets
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession

@@ -46,7 +46,10 @@ def test_an_unknown_model_has_no_price_instead_of_a_wrong_one():
 def test_missing_cache_fields_count_as_zero():
     assert usage.tokens_of(SimpleNamespace(input_tokens=5, output_tokens=7)) == (5, 7, 0, 0)
     none_fields = SimpleNamespace(
-        input_tokens=5, output_tokens=7, cache_creation_input_tokens=None, cache_read_input_tokens=None
+        input_tokens=5,
+        output_tokens=7,
+        cache_creation_input_tokens=None,
+        cache_read_input_tokens=None,
     )
     assert usage.tokens_of(none_fields) == (5, 7, 0, 0)
 
@@ -105,8 +108,13 @@ def test_every_model_call_of_a_request_is_logged_with_one_request_id(monkeypatch
             reply = await answer(client, ctx, [{"role": "user", "content": "where is T-1?"}])
             async with SessionLocal() as s:
                 rows = (
-                    (await s.execute(select(LlmCall).where(LlmCall.customer_id == "tg-usage-1")
-                                     .order_by(LlmCall.step)))
+                    (
+                        await s.execute(
+                            select(LlmCall)
+                            .where(LlmCall.customer_id == "tg-usage-1")
+                            .order_by(LlmCall.step)
+                        )
+                    )
                     .scalars()
                     .all()
                 )

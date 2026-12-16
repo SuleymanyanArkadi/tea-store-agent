@@ -45,9 +45,7 @@ async def start_new(session: AsyncSession, customer_id: str) -> str:
 
 async def owns(session: AsyncSession, customer_id: str, conversation_id: str) -> bool:
     result = await session.execute(
-        text(
-            "SELECT 1 FROM messages WHERE customer_id = :c AND conversation_id = :v LIMIT 1"
-        ),
+        text("SELECT 1 FROM messages WHERE customer_id = :c AND conversation_id = :v LIMIT 1"),
         {"c": customer_id, "v": conversation_id},
     )
     return result.first() is not None
@@ -107,7 +105,9 @@ async def list_conversations(session: AsyncSession, customer_id: str) -> dict:
     active = await get_active(session, customer_id)
     if active not in {item["id"] for item in items}:
         # Just created with /new: no messages yet, so it is not in `messages`.
-        items.insert(0, {"id": active, "title": "New conversation", "turns": 0, "last_activity": None})
+        items.insert(
+            0, {"id": active, "title": "New conversation", "turns": 0, "last_activity": None}
+        )
     return {"active": active, "items": items}
 
 

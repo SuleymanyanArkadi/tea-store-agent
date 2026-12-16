@@ -44,9 +44,7 @@ def plain_text(text: str) -> str:
     return re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
 
 
-async def ask_agent(
-    http: httpx.AsyncClient, customer_id: str, text: str
-) -> tuple[str, list[dict]]:
+async def ask_agent(http: httpx.AsyncClient, customer_id: str, text: str) -> tuple[str, list[dict]]:
     """Send the message to the API. Return (text for the customer, actions to confirm)."""
     if len(text) > 2000:
         return "Your message is too long, please shorten it to 2000 characters", []

@@ -149,7 +149,9 @@ def use_fake_handoffs(monkeypatch) -> list[dict]:
     calls: list[dict] = []
 
     async def fake_create_handoff(session, reason, customer_id, conversation_id):
-        calls.append({"reason": reason, "customer_id": customer_id, "conversation_id": conversation_id})
+        calls.append(
+            {"reason": reason, "customer_id": customer_id, "conversation_id": conversation_id}
+        )
         return {"status": "handed_over"}
 
     monkeypatch.setattr(agent, "SessionLocal", FakeSession)
@@ -189,7 +191,7 @@ def use_fake_request(monkeypatch, result: dict) -> list[tuple[str, str, str]]:
 def test_request_cancellation_uses_the_customer_from_the_context(monkeypatch):
     calls = use_fake_request(monkeypatch, {"status": "already_cancelled"})
     raw = {"order_id": "T-1003", "customer_id": "tg-100"}  # the model tries to be someone else
-    text, is_error = asyncio.run(run_tool("request_cancellation", raw, STRANGER))
+    _text, is_error = asyncio.run(run_tool("request_cancellation", raw, STRANGER))
     assert not is_error
     assert calls == [("tg-200", STRANGER.conversation_id, "T-1003")]
 

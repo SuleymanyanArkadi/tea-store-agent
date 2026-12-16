@@ -226,7 +226,11 @@ def test_close_is_for_the_operator_only_and_checks_its_input():
     stranger.answer.assert_not_awaited()
     assert run(_status(hid)) == "open"
 
-    for bad, expected in (("/close", "Usage"), ("/close abc", "Usage"), ("/close 999999", "not found")):
+    for bad, expected in (
+        ("/close", "Usage"),
+        ("/close abc", "Usage"),
+        ("/close 999999", "not found"),
+    ):
         message = _message(bad)
         _call_handler(message)
         assert expected in message.answer.await_args.args[0]
@@ -248,7 +252,9 @@ def test_failed_delivery_keeps_the_handoff_open():
 
     async def status():
         async with SessionLocal() as s:
-            return (await s.execute(text(f"SELECT status FROM handoffs WHERE id={hid}"))).scalar_one()
+            return (
+                await s.execute(text(f"SELECT status FROM handoffs WHERE id={hid}"))
+            ).scalar_one()
 
     assert run(status()) == "open"
 

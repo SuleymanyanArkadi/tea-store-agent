@@ -103,7 +103,7 @@ async def process_one() -> bool:
         if handler is None:
             raise ValueError(f"unknown job type: {job.type}")
         await handler(job.payload)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  any handler failure becomes a retry
         async with SessionLocal() as session:
             await mark_failed(session, job.id, str(e))
     else:

@@ -92,7 +92,9 @@ def test_open_handoff_silences_the_agent_and_forwards_to_the_operator():
             r = await _post(c, "tg-100", "Where is my refund?")
         assert r.json()["answer"] == HUMAN_MODE_ANSWER
         assert calls == []  # the model was not called
-        assert {"handoff_id": hid, "text": "Where is my refund?"} in await _jobs("forward_to_operator")
+        assert {"handoff_id": hid, "text": "Where is my refund?"} in await _jobs(
+            "forward_to_operator"
+        )
         async with SessionLocal() as s:
             row = (await s.execute(text("SELECT role, content FROM messages"))).one()
         assert row.role == "user" and row.content == "Where is my refund?"
@@ -117,7 +119,9 @@ def test_it_lasts_over_conversations_and_ends_when_the_handoff_is_closed():
             r = await _post(c, "tg-100", "still waiting", conversation="tuesday")
             assert r.json()["answer"] == HUMAN_MODE_ANSWER  # a new day, still human mode
             await _close(hid)
-            assert (await _post(c, "tg-100", "thanks", conversation="tuesday")).json()["answer"] == "agent"
+            assert (await _post(c, "tg-100", "thanks", conversation="tuesday")).json()[
+                "answer"
+            ] == "agent"
 
     run(go())
 
@@ -134,12 +138,16 @@ def test_a_forgotten_handoff_expires_and_the_agent_comes_back(monkeypatch):
     async def go():
         hid = await _handoff()
         async with SessionLocal() as s:
-            await s.execute(text(f"UPDATE handoffs SET created_at = now() - interval '25 hours' WHERE id={hid}"))
+            await s.execute(
+                text(f"UPDATE handoffs SET created_at = now() - interval '25 hours' WHERE id={hid}")
+            )
             await s.commit()
         async with _client() as c:
             assert (await _post(c, "tg-100", "anyone?")).json()["answer"] == "agent"
         async with SessionLocal() as s:
-            status = (await s.execute(text(f"SELECT status FROM handoffs WHERE id={hid}"))).scalar_one()
+            status = (
+                await s.execute(text(f"SELECT status FROM handoffs WHERE id={hid}"))
+            ).scalar_one()
         assert status == "expired"
         async with SessionLocal() as s:  # and the customer can be handed over again
             assert await create_handoff(s, "again", "tg-100", "c1") == {"status": "handed_over"}
@@ -173,10 +181,14 @@ def test_the_reply_endpoint_records_without_closing_and_needs_the_admin_key(monk
         async with _client() as c:
             body = {"text": "We refunded you"}
             assert (await c.post(f"/handoffs/{hid}/reply", json=body)).status_code == 401
-            ok = await c.post(f"/handoffs/{hid}/reply", json=body, headers={"X-Admin-Key": "test-admin"})
+            ok = await c.post(
+                f"/handoffs/{hid}/reply", json=body, headers={"X-Admin-Key": "test-admin"}
+            )
             assert ok.status_code == 200 and ok.json()["status"] == "open"
             await _close(hid)
-            late = await c.post(f"/handoffs/{hid}/reply", json=body, headers={"X-Admin-Key": "test-admin"})
+            late = await c.post(
+                f"/handoffs/{hid}/reply", json=body, headers={"X-Admin-Key": "test-admin"}
+            )
             assert late.status_code == 409
 
     run(go())

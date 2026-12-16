@@ -20,13 +20,6 @@ from app.agent import RequestContext, answer
 from app.config import settings
 from app.conversations import get_active, list_conversations, start_new, switch_to
 from app.db import SessionLocal
-from app.history import (
-    ConversationChanged,
-    count_user_messages_today,
-    load_history,
-    trim_history,
-    save_messages,
-)
 from app.handoffs import (
     HandoffNotOpen,
     add_operator_reply,
@@ -34,6 +27,13 @@ from app.handoffs import (
     get_open_handoff,
     is_expired,
     resolve_handoff,
+)
+from app.history import (
+    ConversationChanged,
+    count_user_messages_today,
+    load_history,
+    save_messages,
+    trim_history,
 )
 from app.jobs import enqueue
 from app.models import Handoff, Job
@@ -95,18 +95,14 @@ async def chat_endpoint(chat_in: ChatIn) -> ChatOut:
         if limit and await count_user_messages_today(session, chat_in.customer_id) >= limit:
             raise HTTPException(429, "Daily message limit reached")
         # The channel may name the conversation; otherwise it is the customer's active one.
-        conversation_id = chat_in.conversation_id or await get_active(
-            session, chat_in.customer_id
-        )
+        conversation_id = chat_in.conversation_id or await get_active(session, chat_in.customer_id)
         # Human mode: while a handoff is open, the agent stays silent and a person answers.
         handoff = await get_open_handoff(session, chat_in.customer_id)
         if handoff and is_expired(handoff, settings.human_mode_hours):
             await resolve_handoff(session, handoff.id, "expired")
             handoff = None
         if handoff:
-            await forward_customer_message(
-                session, handoff, conversation_id, chat_in.message
-            )
+            await forward_customer_message(session, handoff, conversation_id, chat_in.message)
             return ChatOut(answer=HUMAN_MODE_ANSWER)
         stored = await load_history(session, chat_in.customer_id, conversation_id)
     # `before` counts what the DATABASE holds: save_messages compares it with the real
