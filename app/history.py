@@ -19,9 +19,24 @@ async def load_history(session, customer_id, conversation_id) -> list[dict]:
 
     history: list[dict] = []
     for m in messages.scalars():
-        history.append({"role": m.role, "content": m.content})
+        history.append({"role": m.role, "content": _without_thinking(m.content)})
 
     return history
+
+
+def _without_thinking(content):
+    """Drop the model's "thinking" blocks from an OLD answer.
+
+    A thinking block is signed together with the system prompt it was written under. Our
+    system prompt contains today's date, so after midnight the API refuses the old block
+    ("signature ... bound to a different conversation"). The model does not need its old
+    thoughts: its answers and tool results stay in the history. Blocks of the request that is
+    running now are not affected: they are never loaded from the database.
+    """
+    if not isinstance(content, list):
+        return content
+    kept = [b for b in content if not (isinstance(b, dict) and "thinking" in b.get("type", ""))]
+    return kept or content
 
 
 TRIM_STEP = 10  # the start of the window moves in jumps of this many messages

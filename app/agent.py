@@ -158,7 +158,10 @@ TOOLS: list[dict] = [
             "one or two sentences for the human agent, saying what the customer wants and what "
             "you already checked (for example, order status). Do not include card numbers or "
             "other secrets. Returns {'status': 'handed_over'}, or {'status': 'already_handed_over'} "
-            "if a human has already been called in this conversation; do not call it again then."
+            "if a request is open right now. A support conversation that was closed earlier "
+            "(you may see it in the history) is over: if the customer asks for a human again, "
+            "call this tool again. Never say a human was already called unless this tool "
+            "returned 'already_handed_over' in this very request."
         ),
         "input_schema": HandoffArgs.model_json_schema(),
     },

@@ -162,3 +162,17 @@ def test_chat_trims_what_the_model_sees_but_stores_everything(monkeypatch):
     assert len(seen["history"]) < 160  # trimmed
     assert seen["history"][-1] == {"role": "user", "content": "and now?"}
     assert stored == 160 + 2  # all 160 old messages, plus the new question and the answer
+
+
+def test_old_thinking_blocks_are_dropped_but_answers_and_tool_calls_stay():
+    from app.history import _without_thinking
+
+    blocks = [
+        {"type": "thinking", "thinking": "", "signature": "abc"},
+        {"type": "text", "text": "Hello"},
+        {"type": "tool_use", "id": "t1", "name": "get_order_status", "input": {}},
+    ]
+    assert _without_thinking(blocks) == blocks[1:]
+    assert _without_thinking("typed text") == "typed text"  # a customer message is untouched
+    only_thought = [{"type": "thinking", "thinking": "", "signature": "abc"}]
+    assert _without_thinking(only_thought) == only_thought  # never leave an empty message

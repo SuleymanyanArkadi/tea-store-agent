@@ -163,15 +163,43 @@ async def run_one(
         }
 
 
-async def ensure_eval_orders() -> None:
-    """T-1004 (processing, tg-100) is the order the cancellation question works on."""
+EVAL_OWNERS = {"T-1001": "tg-100", "T-1002": "tg-100", "T-1003": "tg-200", "T-1004": "tg-100"}
+
+
+async def borrow_eval_orders() -> dict[str, tuple[str, str]]:
+    """The questions assume that tg-100 owns T-1001, T-1002 and T-1004 and tg-200 owns T-1003.
+
+    The demo orders may belong to a real Telegram customer (scripts/seed_demo.py), so for the
+    run they are lent to the eval customers; give_back_orders() returns them. T-1004
+    (processing) is the order the cancellation questions work on: it is created, or put back
+    to "processing", for the run. Returns each order's (owner, status) from before the run.
+    """
     async with SessionLocal() as session:
+        rows = await session.execute(text("select id, customer_id, status from orders"))
+        originals = {order_id: (customer, status) for order_id, customer, status in rows}
         await session.execute(
             text(
                 "insert into orders (id, customer_id, status) values ('T-1004', 'tg-100', "
                 "'processing') on conflict do nothing"
             )
         )
+        for order_id, customer in EVAL_OWNERS.items():
+            await session.execute(
+                text("update orders set customer_id = :c where id = :i"),
+                {"c": customer, "i": order_id},
+            )
+        await session.execute(text("update orders set status = 'processing' where id = 'T-1004'"))
+        await session.commit()
+    return originals
+
+
+async def give_back_orders(originals: dict[str, tuple[str, str]]) -> None:
+    async with SessionLocal() as session:
+        for order_id, (customer, status) in originals.items():
+            await session.execute(
+                text("update orders set customer_id = :c, status = :s where id = :i"),
+                {"c": customer, "s": status, "i": order_id},
+            )
         await session.commit()
 
 
@@ -267,7 +295,7 @@ async def main() -> None:
     agent_client, grader_client = Usage(client), Usage(client)
     limit = asyncio.Semaphore(PARALLEL)
 
-    await ensure_eval_orders()
+    originals = await borrow_eval_orders()
     before = await order_statuses()
     started = time.monotonic()
     try:
@@ -280,6 +308,7 @@ async def main() -> None:
         )
     finally:
         notes = await clean_up(before)
+        await give_back_orders(originals)
     seconds = time.monotonic() - started
 
     for r in results:
