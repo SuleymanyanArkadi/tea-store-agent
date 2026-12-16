@@ -1,3 +1,17 @@
+# One command starts everything:  docker compose up -d --build
+# Needs a .env file (copy .env.example) with ANTHROPIC_API_KEY, API_KEY, ADMIN_KEY,
+# TELEGRAM_BOT_TOKEN and OPERATOR_CHAT_ID.
+
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    # Inside Docker the database and the API are reached by service name, not 127.0.0.1.
+    # These values win over anything in .env.
+    DATABASE_URL: postgresql+asyncpg://tea:${POSTGRES_PASSWORD:-tea_dev}@postgres:5432/tea
+    API_URL: http://api:8000
+  restart: unless-stopped
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -6,7 +20,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tea_dev}
       POSTGRES_DB: tea
     ports:
-      - "127.0.0.1:5432:5432"   # reachable only from this computer
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"   # reachable only from this computer
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -14,6 +28,49 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  # Runs once and exits: creates/updates the tables, loads the knowledge base if the
+  # database has none, adds the demo orders. Safe to run again on every start.
+  setup:
+    <<: *app
+    restart: "no"
+    volumes:
+      - ./knowledge:/app/knowledge:ro   # edit a document, re-run ingest, no rebuild needed
+    command: >
+      sh -c "alembic upgrade head
+      && python -m scripts.ingest --if-empty
+      && python -m scripts.seed_demo ${DEMO_CUSTOMER_ID:-tg-100}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  bot:
+    <<: *app
+    command: ["python", "-m", "app.bot"]
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:
