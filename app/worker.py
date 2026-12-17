@@ -12,7 +12,7 @@ from app.db import SessionLocal
 from app.jobs import claim_next, mark_done, mark_failed, requeue_stuck
 from app.knowledge import ingest_document
 from app.models import Handoff
-from app.operator import topic_title
+from app.operator import OPEN_TOPIC_ICON, topic_title
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +52,13 @@ async def open_operator_topic(handoff: Handoff) -> int | None:
             chat = await bot.get_chat(settings.operator_chat_id)
             if not chat.is_forum:
                 return None
-            topic = await bot.create_forum_topic(
-                settings.operator_chat_id, topic_title(handoff.id, handoff.customer_id)
-            )
+            title = topic_title(handoff.id, handoff.customer_id)
+            try:
+                topic = await bot.create_forum_topic(
+                    settings.operator_chat_id, title, icon_custom_emoji_id=OPEN_TOPIC_ICON
+                )
+            except TelegramBadRequest:  # no icon is better than no topic
+                topic = await bot.create_forum_topic(settings.operator_chat_id, title)
         except TelegramAPIError:
             logger.warning("cannot create a topic for handoff %s", handoff.id, exc_info=True)
             return None

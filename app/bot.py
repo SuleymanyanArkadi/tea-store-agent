@@ -19,12 +19,17 @@ import re
 import httpx
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ChatAction
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.config import settings
-from app.operator import CLOSED_MESSAGE, finished_topic_title, support_message
+from app.operator import (
+    CLOSED_MESSAGE,
+    CLOSED_TOPIC_ICON,
+    finished_topic_title,
+    support_message,
+)
 
 logger = logging.getLogger(__name__)
 dp = Dispatcher()
@@ -175,12 +180,17 @@ async def close_topic(message: Message, handoff: dict) -> None:
     thread_id = handoff.get("operator_thread_id")
     if not thread_id:
         return
+    name = finished_topic_title(handoff["id"], handoff["customer_id"])
     try:
-        await message.bot.edit_forum_topic(
-            settings.operator_chat_id,
-            thread_id,
-            name=finished_topic_title(handoff["id"], handoff["customer_id"]),
-        )
+        try:
+            await message.bot.edit_forum_topic(
+                settings.operator_chat_id,
+                thread_id,
+                name=name,
+                icon_custom_emoji_id=CLOSED_TOPIC_ICON,
+            )
+        except TelegramBadRequest:  # the icon was refused: the tick in the name is enough
+            await message.bot.edit_forum_topic(settings.operator_chat_id, thread_id, name=name)
         await message.bot.close_forum_topic(settings.operator_chat_id, thread_id)
     except TelegramAPIError:
         logger.warning("could not close topic %s", thread_id, exc_info=True)

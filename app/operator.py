@@ -8,6 +8,12 @@ stays tidy however many customers ask for a human.
 
 import html
 
+# Telegram's own topic icons (getForumTopicIconStickers): an open case burns, a closed one is
+# ticked, so the list of topics can be scanned at a glance. Topics cannot be sorted by a bot:
+# Telegram orders them by last activity (a customer's new message moves a topic to the top).
+OPEN_TOPIC_ICON = "5312241539987020022"  # fire
+CLOSED_TOPIC_ICON = "5237699328843200968"  # check mark
+
 CLOSED_MESSAGE = "\u2705 Chat with our team is closed. I'm the assistant again: ask me anything."
 
 

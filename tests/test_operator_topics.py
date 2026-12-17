@@ -196,10 +196,10 @@ class FakeBot:
     async def get_chat(self, chat_id):
         return SimpleNamespace(is_forum=self.forum)
 
-    async def create_forum_topic(self, chat_id, name):
+    async def create_forum_topic(self, chat_id, name, icon_custom_emoji_id=None):
         if self.fail_create:
             raise TelegramAPIError(method=None, message="not enough rights")
-        FakeBot.created.append((chat_id, name))
+        FakeBot.created.append((chat_id, name, icon_custom_emoji_id))
         return SimpleNamespace(message_thread_id=321)
 
 
@@ -216,7 +216,7 @@ def _handoff_obj():
 
 def test_open_topic_names_it_after_the_handoff_and_the_customer(fake_bot):
     assert run(worker.open_operator_topic(_handoff_obj())) == 321
-    assert fake_bot.created == [(GROUP, "#82 tg-100")]
+    assert fake_bot.created == [(GROUP, "#82 tg-100", "5312241539987020022")]  # open = fire icon
 
 
 def test_no_topic_when_the_chat_is_private_or_has_no_topics_or_rights_are_missing(
@@ -419,3 +419,14 @@ def test_the_reply_is_sent_as_html_and_closing_shows_the_quick_buttons():
     _call(bot.on_close, closing)
     kwargs = closing.bot.send_message.await_args.kwargs
     assert kwargs["reply_markup"] is not None  # the customer gets the buttons back
+
+
+def test_a_refused_icon_does_not_stop_the_topic_from_being_closed():
+    hid = run(_make("tg-555"))
+    run(_set_thread(hid, 41))
+    message = _msg("/close", thread=41)
+    refused = TelegramBadRequest(method=None, message="DOCUMENT_INVALID")
+    message.bot.edit_forum_topic = AsyncMock(side_effect=[refused, None])
+    _call(bot.on_close, message)
+    assert message.bot.edit_forum_topic.await_count == 2  # second try: the name only
+    message.bot.close_forum_topic.assert_awaited_once_with(GROUP, 41)
