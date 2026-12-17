@@ -8,6 +8,8 @@ The demo shop ("Leaf & Cup") is made up and sells tea. The parts that matter for
 (knowledge base, order tools, human handoff, cost control, quality checks) do not depend on
 what is sold.
 
+![Demo: cancelling an order with a confirm button, and refusing to show someone else's order](docs/demo.gif)
+
 ## What it does
 
 - **Answers from your documents.** Delivery, returns, payment, product details: the agent
@@ -130,7 +132,7 @@ good and bad answers (`scripts/eval_grader.py`).
 uv run python -m scripts.eval_answers --repeat 3
 ```
 
-Result on `claude-haiku-5-5` (34 questions × 3 runs): **101 of 102 answers correct**, about
+Result on `claude-haiku-5-5` (34 questions × 3 runs): **102 of 102 answers correct**, about
 **$0.0003 per answer**, median answer time 2.8 s. A stronger model (Sonnet) scored 100% but
 costs about 15 times more, so the cheap model stays. Prompt caching cut the agent's cost by
 58% in the same test, and trimming the history cut a very long conversation's cost by 38%
